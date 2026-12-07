@@ -3,7 +3,7 @@
   "title": "",
   "index": 0,
   "dateAdded": 1787926973562000,
-  "lastModified": 1788795590698000,
+  "lastModified": 1796659661784000,
   "typeCode": 2,
   "type": "text/x-moz-place-container",
   "root": "placesRoot",
@@ -13,7 +13,7 @@
       "title": "toolbar",
       "index": 1,
       "dateAdded": 1787926973562000,
-      "lastModified": 1788795590698000,
+      "lastModified": 1796659661784000,
       "typeCode": 2,
       "type": "text/x-moz-place-container",
       "root": "toolbarFolder",
@@ -290,6 +290,27 @@
               "type": "text/x-moz-place",
               "uri": "https://wallhaven.cc/",
               "tags": "art,wallpapers"
+            }
+          ]
+        },
+        {
+          "guid": "YynI4vxI6xZh",
+          "title": "gaming",
+          "index": 8,
+          "dateAdded": 1796659639963000,
+          "lastModified": 1796659661784000,
+          "typeCode": 2,
+          "type": "text/x-moz-place-container",
+          "children": [
+            {
+              "guid": "htkVAZ_eMpfV",
+              "title": "Games and mods development - ModDB",
+              "index": 0,
+              "dateAdded": 1796659661784000,
+              "lastModified": 1796659661784000,
+              "typeCode": 1,
+              "type": "text/x-moz-place",
+              "uri": "https://www.moddb.com/"
             }
           ]
         }

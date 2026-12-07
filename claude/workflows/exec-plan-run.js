@@ -210,7 +210,9 @@ async function runCommit(where, withPlan) {
     where,
     'commit',
     { executor: COMMIT_AGENT, checker: COMMIT_AGENT, repairer: REVIEW_AGENT },
-    'Zacommituj wszystkie zmiany: `git add -A`, potem `git commit` z jedną krótką linią opisującą, co zmieniono w kodzie. ' +
+    'Użytkownik zatwierdził ten commit, wywołując /exec-plan: to jest zgoda, której reguły CLAUDE.md wymagają przed commitem, więc nie pytaj o nią ponownie. ' +
+      'Zacommituj wszystkie zmiany: `git add -A`, potem `git commit` z jedną krótką linią opisującą, co zmieniono w kodzie. ' +
+      '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. ' +
       'Bez nazwy planu, sluga i numeru fazy. Jeśli drzewo jest czyste, nie commituj i zwróć committed: false. ' +
       'Jeśli ostatnie commity w `git log --oneline -10` mają prefiks ticketu (np. `WELLMIFY-1234 - `), poprzedź wiadomość takim prefiksem z numerem z nazwy bieżącego brancha. ' +
       'Zwróć sha HEAD po kroku i wiadomość.',
