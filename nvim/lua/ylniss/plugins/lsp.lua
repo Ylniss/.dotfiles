@@ -4,7 +4,7 @@
 -- ========================================================
 return {
 	"neovim/nvim-lspconfig",
-	ft = { "dockerfile", "json", "jsonc", "yaml", "toml", "terraform", "lua" },
+	ft = { "dockerfile", "json", "jsonc", "yaml", "toml", "terraform", "lua", "rust", "go" },
 	cmd = { "Mason", "MasonInstall", "MasonUninstall", "MasonUpdate" },
 	dependencies = {
 		"mason-org/mason.nvim",
@@ -25,6 +25,7 @@ return {
 			taplo = {},
 			terraformls = {},
 			gopls = {},
+			rust_analyzer = {},
 			lua_ls = {
 				Lua = {
 					workspace = { checkThirdParty = false },

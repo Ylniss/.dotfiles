@@ -18,6 +18,7 @@ local parsers = {
 	"gitignore",
 	"c_sharp",
 	"nix",
+	"rust",
 }
 
 return {
