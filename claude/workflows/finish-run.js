@@ -61,18 +61,18 @@ const APPLY_RESULT = {
   },
   required: ['applied', 'skipped', 'decisions', 'testCommand'],
 }
-const PARALLEL_APPLY_RESULT = {
+const parallelApplyResult = count => ({
   type: 'object',
   properties: {
     ...APPLY_RESULT.properties,
     outside: {
       type: 'array',
-      items: { type: 'integer', minimum: 1 },
-      description: 'Numery wyników, które wymagają zmiany pliku spoza listy',
+      items: { type: 'integer', minimum: 1, maximum: count },
+      description: 'Numery N z nagłówków === N · /skill === wyników, które wymagają zmiany pliku spoza listy',
     },
   },
   required: [...APPLY_RESULT.required, 'outside'],
-}
+})
 const SPLIT_RESULT = {
   type: 'object',
   properties: {
@@ -232,7 +232,8 @@ const applyPrompt = (findings, files) =>
   `Zastosuj poniższe wyniki przeglądu dla zakresu "${scope.desc}". ${NO_TESTS} Nie pytaj użytkownika. ` +
   (files
     ? `Zmieniaj tylko pliki: ${files.join(', ')} — inne pliki zmieniają w tym czasie równolegli agenci. ` +
-      'Wynik, który wymaga zmiany innego pliku, zostaw w całości niezastosowany i podaj tylko jego numer w outside, bez wpisu w skipped. '
+      'Wynik, który wymaga zmiany innego pliku, zostaw w całości niezastosowany i podaj w outside tylko numer N z jego nagłówka ' +
+      '=== N · /skill ===, nie numer z treści wyniku, bez wpisu w skipped. '
     : '') +
   'W applied podaj każdy zastosowany wynik ze skillem bez /, plikiem i linią zmiany, w skipped każdy pominięty ze skillem bez / i powodem.\n\n' +
   findings.map((f, i) => `=== ${i + 1} · /${f.skill} ===\n${f.text}`).join('\n\n')
@@ -270,7 +271,7 @@ async function applyFindings(step, applyAgent, findings) {
     tasks.map((task, i) => () =>
       agent(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
         ...applyAgent,
-        schema: PARALLEL_APPLY_RESULT,
+        schema: parallelApplyResult(task.length),
         label: `${step} zastosowanie ${i + 1}`,
         phase: where,
       }),
