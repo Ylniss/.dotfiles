@@ -3,7 +3,7 @@ name: exec-plan
 description: >
   Wykonuje cały plan z plans/<slug>.md bez nadzoru: pytania na starcie, potem
   workflow phase → finish etapów eachPhase → commit dla każdej fazy, a na
-  końcu finish, code-review i commit względem bazy. Użyj, gdy użytkownik
+  końcu finish, code-review, pełne testy i commit względem bazy. Użyj, gdy użytkownik
   wywołuje "/exec-plan".
 argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <plan> [baza]"
 ---
@@ -14,7 +14,9 @@ Jedyny moment rozmowy z użytkownikiem to pytania na starcie i raport na końcu.
 Wszystko pomiędzy robi workflow, który weryfikuje każdy krok niezależnym
 agentem. Brak albo blokadę środowiska bada i naprawia agent naprawczy, po czym
 weryfikacja rusza od nowa. Workflow staje, gdy trzy naprawy nie wystarczą albo
-naprawa niczego nie zmieni.
+naprawa niczego nie zmieni. Kroki weryfikują buildem, lintem i testami
+dotkniętymi zmianą; pełny zestaw testów przechodzi raz, przed końcowym
+commitem.
 
 ## 1. Argumenty
 
@@ -28,8 +30,8 @@ naprawa niczego nie zmieni.
   kroku 3.
 - Wznowienie (opcjonalne, także opisane słowami), gdy poprzedni run stanął po
   wcześniejszych krokach: faza i krok `phase`, `finish` lub `commit`, od
-  którego ją zacząć, albo etap końcowy i krok `finish`, `code-review` lub
-  `commit`.
+  którego ją zacząć, albo etap końcowy i krok `finish`, `code-review`,
+  `tests` (pełny zestaw testów) lub `commit`.
 
 Brak wymaganego argumentu lub nieznana wartość → wypisz składnię z
 argument-hint i zakończ.

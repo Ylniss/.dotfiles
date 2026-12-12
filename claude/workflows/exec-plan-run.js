@@ -1,6 +1,6 @@
 export const meta = {
   name: 'exec-plan-run',
-  description: 'Fazy planu: phase → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, potem finish, code-review i commit względem bazy',
+  description: 'Fazy planu: phase → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, potem finish, code-review, pełne testy i commit względem bazy',
 }
 
 const { plan, planTracked, phases, multiPhase, finalFrom = 'finish', phaseModel, phaseEffort, reviewModel, reviewEffort, base, finish } = args
@@ -27,7 +27,7 @@ const PHASE_RESULT = {
         required: ['decision', 'why', 'alternative'],
       },
     },
-    testCommand: { type: 'string', description: 'Komenda build i testów; pusta, gdy repo ich nie ma' },
+    testCommand: { type: 'string', description: 'Komenda build i pełnego zestawu testów; pusta, gdy repo ich nie ma' },
   },
   required: ['status', 'decisions', 'testCommand'],
 }
@@ -91,31 +91,26 @@ async function runAgent(where, step, label, prompt, opts) {
   return result
 }
 
-const LOCKING_PROCESS =
-  'Gdy build pada, bo plik wyjściowy trzyma działający proces (komunikat podaje nazwę i PID), sprawdź, czym ten proces jest. ' +
-  'Program uruchomiony tylko do sprawdzenia, np. gra lub aplikacja z tego repo, zamknij i powtórz komendę: narzędziem serwera MCP, który go uruchomił (np. `close`), ' +
-  'a gdy takiego nie ma, zamknij sam proces. Zamknięcie procesu nie jest zmianą plików. ' +
-  'Procesu, z którego korzysta sesja Claude Code, nie zamykaj: serwer MCP (także zbudowany z tego repo, patrz .mcp.json), IDE, serwer języka.'
-
 const LOCKED_OUTPUT =
-  `${LOCKING_PROCESS} Wtedy zbuduj i przetestuj bez zablokowanego projektu, a pominięty projekt zgłoś w warnings. ` +
-  'Do blocked trafia to tylko, gdy zablokowany projekt sam zawiera zmiany albo bez niego nie da się zbudować reszty.'
+  'Gdy build pada, bo plik wyjściowy trzyma działający proces, postąp wg sekcji "Zablokowany plik wyjściowy" w ~/.claude/skills/_shared/tests.md.'
 
-const repairPrompt = (task, previous, check) =>
+const repairPrompt = (stepPrompt, previous, check) =>
   'Weryfikacja kroku nie przeszła. Jesteś agentem naprawczym. Drzewo zawiera już zmiany kroku, więc nie zaczynaj od nowa.\n' +
   'Przy każdej pozycji najpierw ustal przyczynę: kod, środowisko czy fałszywy alarm weryfikatora. Potem usuń przyczynę. ' +
   'Nie wyłączaj, nie pomijaj i nie osłabiaj testów ani nie zmieniaj zakresu kroku. ' +
-  'Build i testy uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
-  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKING_PROCESS}\n\n` +
+  'Build, lint i testy dotknięte zmianą wg ~/.claude/skills/_shared/tests.md, nie pełny zestaw, uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
+  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKED_OUTPUT}\n\n` +
   `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}\n` +
   `Blokady środowiska:\n${check.blocked.map(b => `- ${b}`).join('\n') || '- brak'}\n\n` +
   `Wynik kroku:\n${JSON.stringify(previous)}\n\n` +
   'Zwróć pełny zaktualizowany wynik kroku (poprzednie pozycje plus zmiany z naprawy) i raport naprawy w repair.\n\n' +
-  `Zadanie kroku:\n${task}`
+  `Zadanie kroku:\n${stepPrompt}`
 
-const testsCheck = r =>
+const testsCheck = (r, changedFiles) =>
   r.testCommand
-    ? `Uruchom \`${r.testCommand}\` — build i testy muszą przejść. Przy błędzie podaj nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
+    ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
+      `Pełny zestaw to \`${r.testCommand}\`: wyprowadź z niego węższe wywołanie, nie uruchamiaj go w całości. ` +
+      `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
     : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo.'
 
 const checkPrompt = (points, repair) =>
@@ -171,38 +166,29 @@ async function runPhase(where, n) {
     r => [
       'git status pokazuje zmiany w drzewie roboczym.',
       `W ${plan} faza ${n} ma znacznik [x] w nagłówku w Phase detail i na liście Phases.`,
-      testsCheck(r),
+      testsCheck(r, `\`${PHASE_SCOPE.diffCommand}\` i nieśledzone pliki`),
     ],
   )
   decisions.push(...result.decisions.map(d => ({ where, step: 'phase', ...d })))
 }
 
+const collected = { checklist, decisions, skipped, rejected, repairs }
+
 // A sub-workflow loads by name at call time, so a mid-run edit can break it; a Stop keeps the result.
-async function runWorkflow(where, step, name, workflowArgs) {
+async function runChild(where, step, name, childArgs) {
+  let result
   try {
-    return await workflow(name, workflowArgs)
+    result = await workflow(name, childArgs)
   } catch (err) {
     throw new Stop(where, step, [`błąd ${name}: ${err}`])
   }
-}
-
-async function runFinish(where, config, scope) {
-  const result = await runWorkflow(where, 'finish', 'finish-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where })
-  checklist.push(...result.checklist)
-  decisions.push(...result.decisions)
-  skipped.push(...result.skipped)
-  repairs.push(...result.repairs)
+  // Each child returns only some of these lists.
+  for (const [key, list] of Object.entries(collected)) list.push(...(result[key] ?? []))
   if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
 }
 
-async function runCodeReview(where) {
-  const result = await runWorkflow(where, 'code-review', 'code-review-run', { scope: BASE_SCOPE, reviewAgent: REVIEW_AGENT, where })
-  checklist.push(...result.checklist)
-  decisions.push(...result.decisions)
-  rejected.push(...result.rejected)
-  repairs.push(...result.repairs)
-  if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
-}
+const runFinish = (where, config, scope) =>
+  runChild(where, 'finish', 'finish-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where, fullTests: false })
 
 // Pinned to the last verified HEAD so only one fresh commit on top of it passes.
 async function runCommit(where, withPlan) {
@@ -214,6 +200,7 @@ async function runCommit(where, withPlan) {
       'Zacommituj wszystkie zmiany: `git add -A`, potem `git commit` z jedną krótką linią opisującą, co zmieniono w kodzie. ' +
       '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. ' +
       'Bez nazwy planu, sluga i numeru fazy. Jeśli drzewo jest czyste, nie commituj i zwróć committed: false. ' +
+      'Nie uruchamiaj build ani testów, nawet jeśli reguły projektu każą przed commitem: pełny zestaw przechodzi raz, na końcu runu. ' +
       'Jeśli ostatnie commity w `git log --oneline -10` mają prefiks ticketu (np. `WELLMIFY-1234 - `), poprzedź wiadomość takim prefiksem z numerem z nazwy bieżącego brancha. ' +
       'Zwróć sha HEAD po kroku i wiadomość.',
     COMMIT_RESULT,
@@ -232,7 +219,7 @@ async function runCommit(where, withPlan) {
 }
 
 const PHASE_STEPS = ['phase', 'finish', 'commit']
-const FINAL_STEPS = ['finish', 'code-review', 'commit']
+const FINAL_STEPS = ['finish', 'code-review', 'tests', 'commit']
 
 let stop = null
 try {
@@ -251,10 +238,11 @@ try {
   phase(where)
   const start = FINAL_STEPS.indexOf(finalFrom)
   if (start <= 0) await runFinish(where, FINAL_FINISH, BASE_SCOPE)
-  if (start <= 1) await runCodeReview(where)
+  if (start <= 1) await runChild(where, 'code-review', 'code-review-run', { scope: BASE_SCOPE, reviewAgent: REVIEW_AGENT, where })
+  if (start <= 2) await runChild(where, 'tests', 'tests-run', { scope: BASE_SCOPE, repairAgent: PHASE_AGENT, where })
   await runCommit(where, false)
 } catch (err) {
   if (!(err instanceof Stop)) throw err
   stop = err.stop
 }
-return { stop, checklist, decisions, skipped, rejected, repairs }
+return { stop, ...collected }

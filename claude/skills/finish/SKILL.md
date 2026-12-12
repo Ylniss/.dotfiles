@@ -3,8 +3,8 @@ name: finish
 description: >
   Uruchamia etapy skilli przeglądu z finish.json po kolei jako workflow:
   równoległe analizy skilli etapu, scalenie, równoległe zastosowanie ✓ po
-  rozłącznych plikach i weryfikacja etapu z naprawą.
-  Użyj, gdy użytkownik wywołuje "/finish".
+  rozłącznych plikach i weryfikacja etapu z naprawą, a na koniec raz pełny
+  zestaw testów. Użyj, gdy użytkownik wywołuje "/finish".
 argument-hint: "[branch bazowy | ścieżki lub opis plików]"
 ---
 

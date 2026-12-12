@@ -22,7 +22,7 @@ sekcja Tryb auto.
 3. **Plik planu jest kanoniczny.** Każdą zmianę stanu (faza done/blocked,
    podjęte decyzje) zapisuj do pliku planu wg reguł aktualizacji ze skilla plan.
    Plik i rzeczywistość nigdy nie mogą się rozjechać.
-4. **Zielona bramka.** Czysty build i pełny zestaw testów przechodzi przed
+4. **Zielona bramka.** Build, lint i testy dotknięte zmianą przechodzą przed
    bramką przeglądu. Nigdy nie zgłaszaj fazy jako gotowej na czerwono.
 5. **Nigdy nie commituj.** Ten skill nie robi `git commit` i nie pyta o commit.
    Faza kończy się niezacommitowanymi zmianami w drzewie roboczym. Commit wydaje
@@ -65,8 +65,9 @@ kodu. Poproś o zgodę — zatwierdza ona kod tylko dla zakresu tej fazy.
 
 ### 4. Weryfikuj
 
-- Uruchom build i pełny zestaw testów projektu (komendy z CLAUDE.md lub
-  AGENTS.md projektu albo oczywistej konwencji; zapytaj, jeśli niejasne).
+- Uruchom build, lint i testy dotknięte zmianą wg
+  `~/.claude/skills/_shared/tests.md` (komendy z CLAUDE.md lub AGENTS.md
+  projektu albo oczywistej konwencji; zapytaj, jeśli niejasne).
 - Sprawdź jawnie kryterium "Done when" fazy.
 - Czerwono → napraw w zakresie. Nie da się w zakresie → zatrzymaj się i zgłoś;
   nie poszerzaj zakresu po cichu.
@@ -88,7 +89,9 @@ wynik testów, listę wyników. Zapytaj, które wyniki zastosować.
 
 Po zatwierdzeniu:
 
-- Zastosuj tylko wybrane wyniki; uruchom testy ponownie, jeśli zmieniły kod.
+- Zastosuj tylko wybrane wyniki.
+- Uruchom raz pełny build i pełny zestaw testów. Czerwono → napraw w zakresie
+  i powtórz pełny przebieg; nie da się w zakresie → zatrzymaj się i zgłoś.
 - Zaktualizuj plan: oznacz fazę `[x]` w Phase detail, oznacz `[x]` na liście
   Phases u góry, podbij Last updated (data + sha `HEAD`).
 - Zgłoś: faza gotowa, zmiany niezacommitowane, następna oczekująca faza.
@@ -106,8 +109,8 @@ na nic nie czekaj. Plan i N są zawsze podane. Reszta przebiegu bez zmian, poza:
 - **Krok 4:** niejasna komenda build lub testów → wybierz oczywistą konwencję
   repo.
 - **Krok 5:** pomiń — przegląd robi później /finish.
-- **Krok 6:** bez bramki. Po zielonych testach od razu zaktualizuj plan i
-  zgłoś.
+- **Krok 6:** bez bramki i bez pełnego zestawu testów — uruchamia go raz
+  wywołujący. Po zielonych testach z kroku 4 od razu zaktualizuj plan i zgłoś.
 
 Każde miejsce, w którym zwykle pytasz, rozstrzygnij wg własnej rekomendacji.
 Decyzję, którą użytkownik mógłby podjąć inaczej, zapisz w Decisions log jako

@@ -3,7 +3,7 @@ export const meta = {
   description: 'Etapy skilli przeglądu z finish.json po kolei: równoległe analizy skilli etapu, scalenie i równoległe zastosowanie ✓ po rozłącznych plikach z weryfikacją i naprawą',
 }
 
-const { finish, scope, reviewAgent, where } = args
+const { finish, scope, reviewAgent, where, fullTests = true } = args
 const MAX_REPAIRS = 3
 const FINDINGS_PER_APPLIER = 6
 
@@ -57,7 +57,7 @@ const APPLY_RESULT = {
     },
     skipped: SKIPPED,
     decisions: DECISIONS,
-    testCommand: { type: 'string', description: 'Komenda build i testów; pusta, gdy repo ich nie ma' },
+    testCommand: { type: 'string', description: 'Komenda build i pełnego zestawu testów; pusta, gdy repo ich nie ma' },
   },
   required: ['applied', 'skipped', 'decisions', 'testCommand'],
 }
@@ -135,31 +135,26 @@ async function runAgent(step, label, prompt, opts) {
 
 const NO_TESTS = 'Nie uruchamiaj build ani testów, nawet jeśli reguły lub skill tak każą — zrobi to weryfikator. W testCommand podaj tylko komendę.'
 
-const LOCKING_PROCESS =
-  'Gdy build pada, bo plik wyjściowy trzyma działający proces (komunikat podaje nazwę i PID), sprawdź, czym ten proces jest. ' +
-  'Program uruchomiony tylko do sprawdzenia, np. gra lub aplikacja z tego repo, zamknij i powtórz komendę: narzędziem serwera MCP, który go uruchomił (np. `close`), ' +
-  'a gdy takiego nie ma, zamknij sam proces. Zamknięcie procesu nie jest zmianą plików. ' +
-  'Procesu, z którego korzysta sesja Claude Code, nie zamykaj: serwer MCP (także zbudowany z tego repo, patrz .mcp.json), IDE, serwer języka.'
-
 const LOCKED_OUTPUT =
-  `${LOCKING_PROCESS} Wtedy zbuduj i przetestuj bez zablokowanego projektu, a pominięty projekt zgłoś w warnings. ` +
-  'Do blocked trafia to tylko, gdy zablokowany projekt sam zawiera zmiany albo bez niego nie da się zbudować reszty.'
+  'Gdy build pada, bo plik wyjściowy trzyma działający proces, postąp wg sekcji "Zablokowany plik wyjściowy" w ~/.claude/skills/_shared/tests.md.'
 
-const repairPrompt = (task, previous, check) =>
+const repairPrompt = (stepPrompt, previous, check) =>
   'Weryfikacja kroku nie przeszła. Jesteś agentem naprawczym. Drzewo zawiera już zmiany kroku, więc nie zaczynaj od nowa.\n' +
   'Przy każdej pozycji najpierw ustal przyczynę: kod, środowisko czy fałszywy alarm weryfikatora. Potem usuń przyczynę. ' +
   'Nie wyłączaj, nie pomijaj i nie osłabiaj testów ani nie zmieniaj zakresu kroku. ' +
-  'Build i testy uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
-  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKING_PROCESS}\n\n` +
+  'Build, lint i testy dotknięte zmianą wg ~/.claude/skills/_shared/tests.md, nie pełny zestaw, uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
+  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKED_OUTPUT}\n\n` +
   `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}\n` +
   `Blokady środowiska:\n${check.blocked.map(b => `- ${b}`).join('\n') || '- brak'}\n\n` +
   `Wynik kroku:\n${JSON.stringify(previous)}\n\n` +
   'Zwróć pełny zaktualizowany wynik kroku (poprzednie pozycje plus zmiany z naprawy) i raport naprawy w repair.\n\n' +
-  `Zadanie kroku:\n${task}`
+  `Zadanie kroku:\n${stepPrompt}`
 
-const testsCheck = r =>
+const testsCheck = (r, changedFiles) =>
   r.testCommand
-    ? `Uruchom \`${r.testCommand}\` — build i testy muszą przejść. Przy błędzie podaj nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
+    ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
+      `Pełny zestaw to \`${r.testCommand}\`: wyprowadź z niego węższe wywołanie, nie uruchamiaj go w całości. ` +
+      `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
     : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo.'
 
 const checkPrompt = (points, repair) =>
@@ -318,7 +313,7 @@ async function runStage({ skills, applyModel }) {
     r.applied.length
       ? [
           `Każda pozycja applied jest widoczna w \`${scope.diffCommand}\` (lub w nieśledzonym pliku) w podanym pliku blisko podanej linii: ${JSON.stringify(r.applied)}`,
-          testsCheck(r),
+          testsCheck(r, [...new Set(r.applied.map(a => a.file))].join(', ')),
         ]
       : [],
   )
@@ -327,9 +322,23 @@ async function runStage({ skills, applyModel }) {
   skipped.push(...[...merged.skipped, ...result.skipped].filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
 }
 
+// A sub-workflow loads by name at call time, so a mid-run edit can break it; a Stop keeps the result.
+async function runFullTests() {
+  let result
+  try {
+    result = await workflow('tests-run', { scope, repairAgent: reviewAgent, where })
+  } catch (err) {
+    throw new Stop('pełne testy', [`błąd tests-run: ${err}`])
+  }
+  checklist.push(...result.checklist)
+  repairs.push(...result.repairs)
+  if (result.stop) throw new Stop(result.stop.step, result.stop.gaps)
+}
+
 let stop = null
 try {
   for (const stage of finish.stages) await runStage(stage)
+  if (fullTests && applied.length) await runFullTests()
 } catch (err) {
   if (!(err instanceof Stop)) throw err
   stop = err.stop

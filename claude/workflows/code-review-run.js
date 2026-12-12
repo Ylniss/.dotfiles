@@ -50,7 +50,7 @@ const APPLY_RESULT = {
         required: ['decision', 'why', 'alternative'],
       },
     },
-    testCommand: { type: 'string', description: 'Komenda build i testów; pusta, gdy repo ich nie ma' },
+    testCommand: { type: 'string', description: 'Komenda build i pełnego zestawu testów; pusta, gdy repo ich nie ma' },
   },
   required: ['findings', 'decisions', 'testCommand'],
 }
@@ -100,31 +100,26 @@ async function runAgent(label, prompt, opts) {
 
 const NO_TESTS = 'Nie uruchamiaj build ani testów, nawet jeśli reguły lub skill tak każą — zrobi to weryfikator. W testCommand podaj tylko komendę.'
 
-const LOCKING_PROCESS =
-  'Gdy build pada, bo plik wyjściowy trzyma działający proces (komunikat podaje nazwę i PID), sprawdź, czym ten proces jest. ' +
-  'Program uruchomiony tylko do sprawdzenia, np. gra lub aplikacja z tego repo, zamknij i powtórz komendę: narzędziem serwera MCP, który go uruchomił (np. `close`), ' +
-  'a gdy takiego nie ma, zamknij sam proces. Zamknięcie procesu nie jest zmianą plików. ' +
-  'Procesu, z którego korzysta sesja Claude Code, nie zamykaj: serwer MCP (także zbudowany z tego repo, patrz .mcp.json), IDE, serwer języka.'
-
 const LOCKED_OUTPUT =
-  `${LOCKING_PROCESS} Wtedy zbuduj i przetestuj bez zablokowanego projektu, a pominięty projekt zgłoś w warnings. ` +
-  'Do blocked trafia to tylko, gdy zablokowany projekt sam zawiera zmiany albo bez niego nie da się zbudować reszty.'
+  'Gdy build pada, bo plik wyjściowy trzyma działający proces, postąp wg sekcji "Zablokowany plik wyjściowy" w ~/.claude/skills/_shared/tests.md.'
 
-const repairPrompt = (task, previous, check) =>
+const repairPrompt = (stepPrompt, previous, check) =>
   'Weryfikacja kroku nie przeszła. Jesteś agentem naprawczym. Drzewo zawiera już zmiany kroku, więc nie zaczynaj od nowa.\n' +
   'Przy każdej pozycji najpierw ustal przyczynę: kod, środowisko czy fałszywy alarm weryfikatora. Potem usuń przyczynę. ' +
   'Nie wyłączaj, nie pomijaj i nie osłabiaj testów ani nie zmieniaj zakresu kroku. ' +
-  'Build i testy uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
-  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKING_PROCESS}\n\n` +
+  'Build, lint i testy dotknięte zmianą wg ~/.claude/skills/_shared/tests.md, nie pełny zestaw, uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
+  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKED_OUTPUT}\n\n` +
   `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}\n` +
   `Blokady środowiska:\n${check.blocked.map(b => `- ${b}`).join('\n') || '- brak'}\n\n` +
   `Wynik kroku:\n${JSON.stringify(previous)}\n\n` +
   'Zwróć pełny zaktualizowany wynik kroku (poprzednie pozycje plus zmiany z naprawy) i raport naprawy w repair.\n\n' +
-  `Zadanie kroku:\n${task}`
+  `Zadanie kroku:\n${stepPrompt}`
 
-const testsCheck = r =>
+const testsCheck = (r, changedFiles) =>
   r.testCommand
-    ? `Uruchom \`${r.testCommand}\` — build i testy muszą przejść. Przy błędzie podaj nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
+    ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
+      `Pełny zestaw to \`${r.testCommand}\`: wyprowadź z niego węższe wywołanie, nie uruchamiaj go w całości. ` +
+      `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
     : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo.'
 
 const checkPrompt = (points, repair) =>
@@ -189,14 +184,13 @@ try {
   if (!review.findings.length) {
     checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
   } else {
-    // Nothing fixed means nothing changed, so there is nothing to verify or test.
     const result = await runVerified(applyPrompt(review.findings), r => {
       const fixed = r.findings.filter(f => f.outcome === 'fixed')
       if (!fixed.length) return []
 
       return [
         `Każde znalezisko fixed jest naprawione w \`${scope.diffCommand}\` w podanym pliku blisko podanej linii: ${JSON.stringify(fixed)}`,
-        testsCheck(r),
+        testsCheck(r, [...new Set(fixed.map(f => f.file))].join(', ')),
       ]
     })
     decisions = result.decisions.map(d => ({ where, step, ...d }))
