@@ -97,19 +97,23 @@ Zatrzymaj się z powodem, gdy:
 - baza nie istnieje,
 - w planie nie została żadna faza `[ ]`, a krok 2 nie wykrył fazy ani etapu
   końcowego do wznowienia,
-- faza do wykonania zależy (`Depends on`) od fazy `[!]` lub `[~]`.
+- plan z kilkoma fazami nie ma sekcji **Order** (starszy format z `Depends on`
+  w fazach): poproś o jej dopisanie wg skilla plan,
+- faza do wykonania ma w **Order** poprzednika `[!]` lub `[~]`.
 
 ## 4. Harmonogram fal
 
 - Fazy do wykonania to fazy `[ ]` i fazy wznawiane z kroku 2.
-- `Depends on` wyznacza fale: fala to fazy, których wszystkie zależności są
-  gotowe albo w falach wcześniejszych. Gotowa jest faza `[x]`, która nie jest
-  do wykonania: faza wznawiana może mieć `[x]` w drzewie roboczym przed swoim
-  commitem.
-- Sprawdź, czy `Touches` faz jednej fali się nakładają, wg reguły z sekcji o
-  `Depends on` i `Touches` w `~/.claude/skills/plan/SKILL.md`.
+- Poprzednicy z sekcji **Order** planu wyznaczają fale: fala to fazy, których
+  wszyscy poprzednicy są gotowi albo w falach wcześniejszych. Gotowa jest faza
+  `[x]`, która nie jest do wykonania: faza wznawiana może mieć `[x]` w drzewie
+  roboczym przed swoim commitem. Fal z Order nie przepisuj: ułożono je razem
+  z fazami gotowymi, a bez nich faza może trafić do wcześniejszej fali.
+- Sprawdź, czy `Touches` faz jednej fali się nakładają, wg reguły z sekcji
+  Order i Touches w `~/.claude/skills/plan/SKILL.md`.
 - Każde nakładanie to pytanie w kroku 5. Rekomendacja: faza o wyższym numerze
-  czeka na niższą, jakby od niej zależała. Po odpowiedzi przelicz fale.
+  czeka na niższą, jakby ta była jej poprzednikiem. Po odpowiedzi przelicz
+  fale.
 - Fala z jedną fazą idzie w roocie, bez brancha i worktree, a faza sama
   odhacza plan. Wyjątek: faza wznawiana, która ma już branch lub worktree,
   zostaje w worktree.

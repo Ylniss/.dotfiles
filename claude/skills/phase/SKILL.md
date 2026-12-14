@@ -47,8 +47,9 @@ nie zapisywać planu — patrz sekcja Tryb worktree.
   był przeglądany. Powiedz to i zapytaj, czy najpierw uruchomić `/plan-review`.
   Użytkownik może pominąć — nie blokuj na tym. Stempel starszy niż **Last
   updated** jest w porządku — nie pytaj ponownie.
-- Sprawdź, że fazy z `Depends on` są `[x]`. Jeśli nie, zatrzymaj się i powiedz,
-  których brakuje.
+- Sprawdź, że poprzednicy fazy w **Order** planu są `[x]`, poza tymi z
+  nawiasem: te tylko szeregują fazy, które /exec-plan puściłby jednocześnie.
+  Jeśli nie, zatrzymaj się i powiedz, których brakuje.
 
 ### 2. Bramka zarysu
 
@@ -99,7 +100,7 @@ Wywołanie bez człowieka przy klawiaturze (np. z /exec-plan). Nie pytaj o nic i
 na nic nie czekaj. Plan i N są zawsze podane. Reszta przebiegu bez zmian, poza:
 
 - **Krok 1:** pomiń pytanie o `/plan-review`. Rozjazd planu z repo lub
-  niespełnione `Depends on` → nie implementuj, zgłoś powód i zakończ.
+  brakujący poprzednik → nie implementuj, zgłoś powód i zakończ.
 - **Krok 2:** zarys zrób dla siebie i przejdź od razu do implementacji.
 - **Krok 3:** faza niewykonalna jak zaplanowano → oznacz ją `[!]` z wpisem w
   Decisions log i zakończ.
