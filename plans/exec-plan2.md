@@ -1,12 +1,12 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `0e90962`_
+_Last updated: 2026-12-14 — commit `c3d31c6`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
 - [x] 1. Przygotowanie: kopie, format planu, praca we wskazanym katalogu
 - [x] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
-- [ ] 3. Test T1: plik a i wspólny plik
+- [x] 3. Test T1: plik a i wspólny plik
 - [ ] 4. Test T2: plik b i wspólny plik
 - [ ] 5. Test T3: plik c z treści T1 i T2
 - [ ] 6. Test T4: plik d z treści T1 i T2
@@ -281,7 +281,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Touches:** `claude/skills/exec-plan2/`, `claude/workflows/exec-plan2-run.js`,
   `plans/exec-plan2.md`
 
-### [ ] Phase 3: Test T1: plik a i wspólny plik
+### [x] Phase 3: Test T1: plik a i wspólny plik — 0a6e556
 - **Goal:** Sztuczna faza testu exec-plan2; pierwsza z pary równoległej.
 - **Scope:** Utwórz `claude/exec-plan-test/a.md` i
   `claude/exec-plan-test/shared.md`. Pierwsza linia każdego pliku testowego w
@@ -450,6 +450,14 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   launcher i tak musi znać te nazwy przed startem skryptu (wykrywanie
   wznowienia, harmonogram), więc składanie także w skrypcie dawało drugie
   miejsce do rozjazdu.
+- 2026-12-14 — ⚠ komentarz plików testowych fazy 3 to jedna linia HTML
+  `<!-- Sztuczny plik testu exec-plan2, celowy: nie zmieniać w przeglądzie. Usuwa go faza 7 planu plans/exec-plan2.md. -->`
+  — plan podaje sens komentarza, nie tekst, a komentarz HTML jest jedyną
+  składnią komentarza w markdown i mieści się w „pierwszej linii”; faza 4
+  może zapisać go innymi słowami, wtedy merge `shared.md` zostawia jeden —
+  alternatywa: dosłowny tekst komentarza ustalony w planie dla faz 3–6.
+- 2026-12-14 — weryfikacja fazy 3 to sprawdzenie treści obu plików i
+  `git status` — repo nie ma buildu ani testów.
 
 ## Open questions
 
