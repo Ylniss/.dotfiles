@@ -1,7 +1,7 @@
 ---
 name: plan-review
 description: >
-  Adwersarialny przegląd zapisanego planu w plans/<slug>.md: weryfikuje
+  Adwersarialny przegląd zapisanego planu w plans/[slug].md: weryfikuje
   twierdzenia wobec repo, znajduje luki, proponuje alternatywy. Użyj, gdy
   użytkownik wywołuje "/plan-review [plan]".
 argument-hint: "[plan]"

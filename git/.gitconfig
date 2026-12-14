@@ -3,7 +3,7 @@
 	eol = lf
 	# Git for Windows defaults to false and checks symlinks out as text files; needs Developer Mode.
 	symlinks = true
-	# Git for Windows caps paths at 260 chars without it; worktrees in sibling dirs push long .NET paths over.
+	# Git for Windows caps paths at 260 chars without it.
 	longpaths = true
 	attributesFile = ~/.gitattributes-global
 	pager = delta
@@ -16,7 +16,7 @@
 	line-numbers = true
 	hyperlinks = true
 [merge]
-	conflictstyle = diff3
+	conflictstyle = zdiff3
 [diff]
 	colorMoved = default
 [filter "lfs"]
@@ -38,8 +38,5 @@
 	sort = -version:refname
 [column]
 	ui = auto
-[safe]
-	directory = C:/Users/zupqa/Stuff/Repo/wide-soundstage
-	directory = C:/Users/zupqa/Stuff/Repo/cllk
 [pull]
 	rebase = false

@@ -1,10 +1,9 @@
 ---
 name: exec-plan
 description: >
-  Wykonuje cały plan z plans/<slug>.md bez nadzoru: pytania na starcie, potem
+  Wykonuje cały plan z plans/[slug].md bez nadzoru: pytania na starcie, potem
   workflow phase → finish etapów eachPhase → commit dla każdej fazy, a na
-  końcu finish, code-review i commit względem bazy. Użyj, gdy użytkownik
-  wywołuje "/exec-plan".
+  końcu finish, code-review i commit względem bazy.
 argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <plan> [baza]"
 disable-model-invocation: true
 ---
@@ -19,8 +18,8 @@ naprawa niczego nie zmieni.
 
 Fazy idą falami: fazy bez wzajemnych zależności jednocześnie, każda na własnym
 branchu we własnym worktree, a agent mergujący wciąga je pojedynczo do
-bieżącego brancha. Przerwany run wznawia kolejne wywołanie z tymi samymi
-argumentami.
+bieżącego brancha. Kolejne wywołanie z tymi samymi argumentami wznawia
+przerwany run.
 
 ## 1. Argumenty
 
@@ -39,10 +38,12 @@ argument-hint i zakończ.
 
 ## 2. Stan poprzedniego runu
 
-Katalog runu to `<git-common-dir>/exec-plan/<slug planu>/`
+Katalog runu to `<git-common-dir>/exec-plan/<bieżący branch>/<slug planu>/`
 (`git rev-parse --path-format=absolute --git-common-dir`). Workflow trzyma w nim
 `phase-<N>.state` i `final.state` (jedna linia na zweryfikowany krok, w
-kolejności) oraz notatki `phase-<N>.md` faz równoległych. Katalog istnieje →
+kolejności) oraz notatki `phase-<N>.md` faz równoległych, a plik `running`
+leży w nim od kroku 7 do raportu. Jest `running` → zapytaj od razu, jak w
+kroku 5, czy run wykonuje jeszcze inna sesja: tak → zakończ. Katalog istnieje →
 poprzedni run stanął lub został przerwany i ten run go wznawia. Wyjątek:
 `final.state` kończy się linią `commit` → poprzedni run doszedł do końca, a
 przerwano go przed usunięciem katalogu: usuń katalog. Brak katalogu → świeży
@@ -58,6 +59,8 @@ rozjeździe wygrywa:
 - **Faza w worktree** (istnieje jej branch lub worktree wg reguły nazw z
   kroku 4 albo plik stanu z linią `create-worktree`):
   - faza `[x]` w planie w `HEAD`, brancha i worktree nie ma → gotowa,
+  - inaczej brancha i worktree nie ma → faza od nowa: usuń jej plik stanu i
+    notatkę,
   - faza `[x]` w planie w `HEAD`, a branch lub worktree został → `cleanup`
     (nie `git branch --merged`: obejmuje też branch bez własnych commitów),
   - `MERGE_HEAD` roota to czubek jej brancha → `merge`, a gdy stan ma linię
@@ -66,14 +69,17 @@ rozjeździe wygrywa:
     jest czysty → `merge`,
   - inaczej krok ze stanu, nie dalej niż `commit`; stan bez linii
     `create-worktree` przy istniejącym worktree → `phase`.
-- **Faza w roocie:** `[x]` w planie w `HEAD` → gotowa. `[x]` tylko w drzewie
-  roboczym → `finish` albo `commit` wg stanu. Inaczej `phase`.
+- **Faza w roocie:** `[x]` w planie w `HEAD` → gotowa. Inaczej krok ze stanu,
+  a bez pliku stanu `phase`: skill phase stawia `[x]` przed weryfikacją, więc
+  `[x]` w drzewie roboczym nie znaczy, że krok `phase` przeszedł.
 - **Etap końcowy:** wszystkie fazy gotowe → krok po ostatniej linii
   `final.state`, a bez pliku `finish`.
 
 Plan ignorowany przez git (`git check-ignore`) nie ma znaczników w `HEAD`:
-zamiast `[x]` w planie w `HEAD` sprawdzaj linię `merge-commit` w pliku stanu
-fazy w worktree albo linię `commit` w pliku stanu fazy w roocie.
+zamiast `[x]` w planie w `HEAD` sprawdzaj linię `commit` w pliku stanu fazy w
+roocie, a przy fazie w worktree linię `merge-commit` w jej pliku stanu albo
+merge commit w historii `HEAD`, którego drugi rodzic to czubek jej brancha
+(`git log --merges --format=%P`): linia mogła przepaść po udanym commicie.
 
 Niejednoznaczność trafia do pytań z kroku 5, z rekomendacją: branch fazy bez
 worktree lub worktree bez brancha, brudny root, którego nie tłumaczy ani faza w
@@ -84,6 +90,7 @@ znacznikiem sprzecznym z gitem.
 
 Zatrzymaj się z powodem, gdy:
 
+- `HEAD` jest odłączony (`git branch --show-current` pusty),
 - bieżący branch to baza,
 - drzewo robocze roota nie jest czyste, a krok 2 nie wykrył wznowienia, które
   te zmiany tłumaczy,
@@ -96,20 +103,20 @@ Zatrzymaj się z powodem, gdy:
 
 - Fazy do wykonania to fazy `[ ]` i fazy wznawiane z kroku 2.
 - `Depends on` wyznacza fale: fala to fazy, których wszystkie zależności są
-  `[x]` albo w falach wcześniejszych.
+  gotowe albo w falach wcześniejszych. Gotowa jest faza `[x]`, która nie jest
+  do wykonania: faza wznawiana może mieć `[x]` w drzewie roboczym przed swoim
+  commitem.
 - Sprawdź, czy `Touches` faz jednej fali się nakładają, wg reguły z sekcji o
   `Depends on` i `Touches` w `~/.claude/skills/plan/SKILL.md`.
-- Każde nakładanie to pytanie w kroku 5. Rekomendacja: kolejność po numerach,
-  czyli faza o wyższym numerze czeka na niższą, jakby od niej zależała. Po
-  odpowiedzi przelicz fale.
+- Każde nakładanie to pytanie w kroku 5. Rekomendacja: faza o wyższym numerze
+  czeka na niższą, jakby od niej zależała. Po odpowiedzi przelicz fale.
 - Fala z jedną fazą idzie w roocie, bez brancha i worktree, a faza sama
   odhacza plan. Wyjątek: faza wznawiana, która ma już branch lub worktree,
   zostaje w worktree.
 - **Reguła nazw.** Faza w worktree dostaje slug: `p<N>-` i dwa–trzy pierwsze
   słowa nazwy w kebab-case ASCII (np. `p3-test-t1`). Faza wznawiana zachowuje
   slug swojego brancha. Jej branch to `<bieżący>-<slug>`, a worktree
-  `<git-root>/.claude/worktrees/<bieżący>-<slug>`. Workflow dostaje gotowe
-  nazwy i sam ich nie składa, więc krok 2 i workflow się nie rozjadą.
+  `<git-root>/.claude/worktrees/<bieżący>-<slug>`.
 - Któraś fala ma co najmniej dwie fazy → pokaż harmonogram (fale, fazy,
   branche) jako pytanie do potwierdzenia w kroku 5. Inaczej → jedna linia
   informacyjna, bez pytania.
@@ -132,8 +139,8 @@ Zatrzymaj się z powodem, gdy:
 
 ## 6. Zapisz odpowiedzi
 
-Przy wznowieniu pomiń ten krok: root może zawierać zmiany wznawianego kroku, a
-commit planu wciągnąłby je albo rozjechał z nimi plan.
+Przy wznowieniu pomiń ten krok: commit planu wciągnąłby zmiany wznawianego
+kroku.
 
 - Dopisz odpowiedzi do Key decisions (pre-implementation) planu: decyzja,
   dlaczego, co odrzucono. Podbij Last updated.
@@ -149,7 +156,7 @@ branche, worktree, merge i usuwanie zmergowanych branchy.
 - Harmonogram ma fazę w worktree, a `git check-ignore -q .claude/worktrees/x`
   nie potwierdza ignorowania → dopisz linię `.claude/worktrees/` do
   `<git-common-dir>/info/exclude` i powiedz to w jednej linii.
-- Utwórz katalog runu, jeśli go nie ma.
+- Utwórz katalog runu, jeśli go nie ma, i pusty plik `running` w nim.
 - Wczytaj `~/.claude/skills/finish/finish.json`.
 - Uruchom Workflow z `name` = `exec-plan-run` i `args`, każda ścieżka z
   ukośnikami `/`:
@@ -158,13 +165,12 @@ branche, worktree, merge i usuwanie zmergowanych branchy.
     --show-toplevel`),
   - `branch` — bieżący branch,
   - `runDir` — bezwzględna ścieżka katalogu runu,
-  - `waves` — fale w kolejności, każda to lista faz `{ n, name }` w kolejności
-    numerów. Faza w worktree dostaje też `phaseBranch` i `dir`: branch i
-    bezwzględną ścieżkę worktree wg reguły nazw z kroku 4.
-    Faza wznawiana dostaje `from`
-    z krokiem startowym, a gdy jej branch istnieje, także `tip` z sha czubka
-    tego brancha. Faza, której czubek to `MERGE_HEAD` roota, dostaje też
-    `merging: true`. Pusta przy wznowieniu etapu końcowego,
+  - `waves` — fale w kolejności, pusta przy wznowieniu etapu końcowego. Fala to
+    lista faz `{ n, name }` w kolejności numerów. Faza w worktree dostaje też
+    `phaseBranch` i `dir`: branch i bezwzględną ścieżkę worktree wg reguły
+    nazw z kroku 4. Faza wznawiana dostaje `from` z krokiem startowym, a gdy
+    jej branch istnieje, także `tip` z sha czubka tego brancha. Faza, której
+    czubek to `MERGE_HEAD` roota, dostaje też `merging: true`,
   - `notes` — bezwzględne ścieżki notatek `phase-<N>.md`, które już leżą w
     katalogu runu; pusta lista przy świeżym runie,
   - `multiPhase` — czy plan ma więcej niż jedną fazę,
@@ -205,5 +211,5 @@ Z wyniku workflowu:
 - **Odrzucone znaleziska code-review** (`rejected`) — C1, C2...
 - **Commity:** `git log --oneline` od `head` przekazanego workflowowi.
 
-Po raporcie z runu bez stopu (`stops` puste) usuń katalog runu. Po stopie
-zostaw go: jest podstawą wznowienia.
+Po raporcie usuń plik `running`, a po runie bez stopu (`stops` puste) cały
+katalog runu. Po stopie zostaw katalog: jest podstawą wznowienia.

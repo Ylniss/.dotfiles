@@ -2,8 +2,8 @@
 name: plan
 description: >
   Wysokopoziomowe planowanie tematu w fazach. Krytykuje pomysł, doprecyzowuje
-  przez Q&A, zapisuje samodzielny plan do plans/<slug>.md. Użyj, gdy
-  użytkownik wywołuje "/plan <temat>".
+  przez Q&A, zapisuje samodzielny plan do plans/[slug].md. Użyj, gdy
+  użytkownik wywołuje "/plan [temat]".
 argument-hint: "<subject>"
 ---
 
@@ -105,7 +105,7 @@ Lista **Phases** u góry pliku to indeks: numer fazy i jedna krótka linia na
 fazę. Bez celu, bez sha, bez szczegółów. Niesie ten sam znacznik stanu co
 odpowiadający nagłówek w **Phase detail**.
 
-### 4. Aktualizacja planu po fazie
+## Aktualizacja planu po fazie
 
 Gdy faza zmienia stan, zaktualizuj jej nagłówek w miejscu i ustaw ten sam
 znacznik na jej linii w liście **Phases** u góry pliku:

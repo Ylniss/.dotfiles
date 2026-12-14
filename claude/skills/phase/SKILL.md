@@ -1,7 +1,7 @@
 ---
 name: phase
 description: >
-  Wykonuje jedną fazę zapisanego planu z plans/<slug>.md, od bramki zarysu
+  Wykonuje jedną fazę zapisanego planu z plans/[slug].md, od bramki zarysu
   do bramki przeglądu. Użyj, gdy użytkownik wywołuje "/phase [plan] [N] [auto]".
 argument-hint: "[plan] [N] [auto] [worktree <katalog> <notatka>]"
 ---
@@ -115,18 +115,15 @@ wpis ⚠ wg skilla plan.
 
 ## Tryb worktree
 
-Włącza go wywołujący (np. /exec-plan dla fazy idącej równolegle z innymi),
+Włącza go wywołujący,
 zawsze razem z `auto`: po `auto` podaje `worktree`, bezwzględną ścieżkę
 katalogu roboczego i bezwzględną ścieżkę pliku notatki, a plan podaje ścieżką
-bezwzględną do pliku w głównym katalogu repo. Reszta przebiegu jak w trybie
-auto, poza:
+bezwzględną do pliku w głównym katalogu repo. Każda z tych ścieżek jest w
+cudzysłowie. Reszta przebiegu jak w trybie auto, poza:
 
 - **Katalog roboczy.** Czytaj, zmieniaj, buduj i testuj tylko w katalogu
-  roboczym. Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc
-  każdą komendę uruchamiaj jako `git -C <katalog> …` albo
-  `cd <katalog> && komenda`, a narzędziom plikowym podawaj ścieżki bezwzględne
-  pod tym katalogiem. `HEAD`, `git status` i diff fazy to stan katalogu
-  roboczego, nie głównego katalogu repo.
+  roboczym. `HEAD`, `git status` i diff fazy to stan katalogu roboczego, nie
+  głównego katalogu repo.
 - **Plan tylko do odczytu.** Czytaj plan z podanej ścieżki. Nie zapisuj go ani
   jego kopii w katalogu roboczym: znaczników faz, Last updated i Decisions log
   nie dotykasz. Zapisze je wywołujący po zmergowaniu fazy.

@@ -148,7 +148,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
   `Merge <co zmieniła faza>`, bez nazwy planu i numeru fazy, z prefiksem
   ticketu wg tej samej reguły co commit fazy. Odrzucono domyślną wiadomość
   gita: niesie numer fazy w nazwie brancha.
-- **Merge, gdy tylko faza gotowa.** Faza fali merguje się, gdy skończy, a
+- **Merge bez czekania na całą falę.** Faza fali merguje się, gdy skończy, a
   wszystkie fazy fali o niższych numerach są już zmergowane lub padły.
   Odrzucono merge dopiero po całej fali: root czekałby bezczynnie na
   najwolniejszą fazę.

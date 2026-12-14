@@ -191,7 +191,6 @@ try {
   if (!review.findings.length) {
     checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
   } else {
-    // Nothing fixed means nothing changed, so there is nothing to verify or test.
     const result = await runVerified(applyPrompt(review.findings), r => {
       const fixed = r.findings.filter(f => f.outcome === 'fixed')
       if (!fixed.length) return []

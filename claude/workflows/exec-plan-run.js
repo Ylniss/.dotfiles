@@ -179,8 +179,7 @@ const RESUMED =
 
 async function runVerified(where, step, { executor, checker, repairer, dir }, task, schema, pointsFor) {
   const dirPrompt = dir ? inDir(dir) : ''
-  const prompt = dirPrompt + task
-  let result = await runAgent(where, step, step, prompt, { ...executor, schema })
+  let result = await runAgent(where, step, step, dirPrompt + task, { ...executor, schema })
   if (result.status === 'blocked') throw new Stop(where, step, [`faza zablokowana: ${result.blockReason}`])
 
   let repair = null
@@ -209,13 +208,13 @@ async function runVerified(where, step, { executor, checker, repairer, dir }, ta
 const notesHint = () => (notes.size ? ` Przed implementacją przeczytaj notatki wcześniejszych faz tego runu: ${[...notes].join(', ')}.` : '')
 
 async function runPhase(where, n, resumed, worktree) {
-  const skillArgs = worktree ? `${root}/${plan} ${n} auto worktree ${worktree.dir} ${worktree.note}` : `${plan} ${n} auto`
+  const skillArgs = worktree ? `"${root}/${plan}" ${n} auto worktree "${worktree.dir}" "${worktree.note}"` : `${plan} ${n} auto`
   const result = await runVerified(
     where,
     'phase',
     { executor: PHASE_AGENT, checker: LIGHT_AGENT, repairer: PHASE_AGENT, dir: worktree?.dir },
     (resumed ? RESUMED : '') +
-      `Wywołaj skill phase z argumentami "${skillArgs}". ` +
+      `Wywołaj skill phase z argumentami \`${skillArgs}\`. ` +
       (worktree
         ? 'W decisions zwróć każdą decyzję ⚠ zapisaną w notatce fazy.'
         : 'W decisions zwróć każdy wpis ⚠ dopisany w tej fazie do Decisions log planu.') +
@@ -322,7 +321,7 @@ async function runMerge(where, { n, phaseBranch, tip, note, wave }, resumed) {
       'Inny MERGE_HEAD to merge innej fazy: niczego nie zmieniaj i zwróć status blocked z powodem.\n' +
       `2. Konflikty rozwiąż, edytując pliki, tak by zachować intencję obu stron. Goal i Scope faz tej fali (${wave.map(p => p.n).join(', ')}) są w ${root}/${plan}, ` +
       `a notatki faz w ${[...notes].join(', ')}. Nie odrzucaj zmian żadnej ze stron i nie używaj git rebase, reset --hard, restore, clean ani checkout --.\n` +
-      `3. Zaktualizuj ${root}/${plan} wg sekcji 4. Aktualizacja planu po fazie z ~/.claude/skills/plan/SKILL.md: faza ${n} dostaje [x] w nagłówku w Phase detail z dopiskiem \` — ${tip.slice(0, 7)}\` ` +
+      `3. Zaktualizuj ${root}/${plan} wg sekcji Aktualizacja planu po fazie z ~/.claude/skills/plan/SKILL.md: faza ${n} dostaje [x] w nagłówku w Phase detail z dopiskiem \` — ${tip.slice(0, 7)}\` ` +
       `i [x] na liście Phases, do Decisions log wklej każdy wpis z notatki ${note}, podbij Last updated. ` +
       'Rozwiązanie konfliktu, które użytkownik mógłby rozstrzygnąć inaczej, dopisz do Decisions log jako wpis ⚠ i zwróć w decisions.\n' +
       `4. \`git -C "${root}" add -A\`. Nie commituj: commit merge'a robi następny krok, po weryfikacji.\n` +
@@ -417,7 +416,7 @@ async function catchStop(run) {
   }
 }
 
-async function runInRoot({ n, name, from }) {
+async function runRootPhase({ n, name, from }) {
   const where = `F${n} · ${name}`
   phase(where)
   log(`Faza ${n}: ${name}${from ? ` (od ${from})` : ''}`)
@@ -435,7 +434,6 @@ function worktreePhase({ n, name, phaseBranch, dir, from, tip, merging }, wave) 
   const note = `${runDir}/phase-${n}.md`
   tip ??= verifiedHead
   const run = steps => runSteps(where, `phase-${n}`, WORKTREE_STEPS, from, steps)
-  const mergeArgs = () => ({ n, phaseBranch, dir, tip, note, wave })
 
   return {
     where,
@@ -454,11 +452,11 @@ function worktreePhase({ n, name, phaseBranch, dir, from, tip, merging }, wave) 
       }),
     merge: () =>
       run({
-        merge: resumed => runMerge(where, mergeArgs(), resumed),
+        merge: resumed => runMerge(where, { n, phaseBranch, tip, note, wave }, resumed),
         'merge-commit': async () => {
           verifiedHead = await runMergeCommit(where, { head: verifiedHead, tip })
         },
-        cleanup: () => runCleanup(where, mergeArgs()),
+        cleanup: () => runCleanup(where, { phaseBranch, dir }),
       }),
   }
 }
@@ -472,7 +470,7 @@ async function runWave(wave) {
   for (const member of members) if (!(await catchStop(member.create))) created.push(member)
 
   // Merges run in the root one at a time, in phase order, each as soon as its phase and the earlier merges are done.
-  // The phase whose merge is in progress goes first: its MERGE_HEAD in the root would swallow any other merge.
+  // The phase whose merge is in progress goes first: its MERGE_HEAD in the root would block any other merge.
   const order = [...created.filter(m => m.merging), ...created.filter(m => !m.merging)]
   let earlierMerges = Promise.resolve()
   let unfinishedMerge = null
@@ -512,7 +510,7 @@ if (waves.some(wave => wave.length > 1 && wave.some(p => !p.dir || !p.phaseBranc
 for (const wave of waves) {
   if (stops.length) break
   if (wave.some(p => p.dir)) await runWave(wave)
-  else await catchStop(() => runInRoot(wave[0]))
+  else await catchStop(() => runRootPhase(wave[0]))
 }
 if (!stops.length) await catchStop(runFinal)
 
