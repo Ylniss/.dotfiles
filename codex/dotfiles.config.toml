@@ -1,4 +1,4 @@
-model = "gpt-6-sol"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 approval_policy = "on-request"
@@ -9,8 +9,3 @@ sandbox = "elevated"
 
 [tui]
 status_line = ["model-with-reasoning", "project-name", "git-branch", "context-used", "five-hour-limit", "weekly-limit"]
-status_line_use_colors = true
-screen_reader_detection_done = true
-
-[projects.'c:\users\zupqa\stuff\repo\wide-soundstage']
-trust_level = "trusted"

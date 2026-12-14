@@ -1,7 +1,7 @@
 ---
 name: plan-review
 description: >
-  Adwersarialny przegląd zapisanego planu w plans/<slug>.md: weryfikuje
+  Adwersarialny przegląd zapisanego planu w plans/[slug].md: weryfikuje
   twierdzenia wobec repo, znajduje luki, proponuje alternatywy. Użyj, gdy
   użytkownik wywołuje "/plan-review [plan]".
 argument-hint: "[plan]"
@@ -48,7 +48,8 @@ grepuj — pamięć nie jest dowodem.
 
 Co najmniej:
 
-- ścieżki plików i katalogów
+- ścieżki plików i katalogów, także w polach `Touches` faz: czy istnieją
+  (albo faza je tworzy)
 - nazwy symboli — funkcje, typy, komendy, klucze konfiguracji, zmienne
   środowiskowe
 - liczby i ilości — "12 miejsc wywołania", "trzy miejsca", "używane tylko tu"
@@ -70,7 +71,17 @@ Punkty wyjścia, nie zamknięty zbiór:
 
 - faza bez "Done when" lub z takim, którego nie da się sprawdzić
 - faza, która sama zostawia repo zepsute
-- kolejność `Depends on` niezgodna z tym, jak kod naprawdę zależy
+- poprzednicy w **Order** niezgodni z tym, jak kod naprawdę zależy: brak
+  fazy, której kodu lub wyniku faza potrzebuje, albo poprzednik bez nawiasu,
+  którego kod nie wymaga i który tylko wymusza kolejność
+- **Order** sprzeczne z regułami sekcji Order i Touches w
+  `~/.claude/skills/plan/SKILL.md`: faza pominięta lub wpisana dwa razy, faza w
+  złej fali, poprzednik z nawiasem bez nakładania `Touches`
+- nakładające się `Touches` faz, które /exec-plan wykonałby jednocześnie, wg
+  reguły z tej samej sekcji
+- łańcuch poprzedników, który inny podział faz skróciłby wg reguł 7 i 8
+  podziału na fazy ze skilla plan
+- Scope fazy, który zmieni coś spoza jej `Touches`
 - brak rollbacku, migracji lub ścieżki danych tam, gdzie zmiana ich wymaga
 - założenie nośne, którego plan nigdy nie wypowiada
 - praca, którą plan implikuje, ale nie przypisuje żadnej fazie
@@ -100,8 +111,7 @@ to, co zapisany plan czyni widocznym.
   masz rekomendacji, bo wybór zależy od zamiaru użytkownika, którego plan nie
   wypowiada, albo od założenia, którego nie dało się zweryfikować.
 - Wynik z opcjami nazywa w polu `fix` opcję, którą wprowadzasz, i odrzucane.
-  Alternatywa, której nie rekomendujesz, to też `✓`: trafia do **Key
-  decisions** jako odrzucona opcja z powodem.
+  Alternatywa, której nie rekomendujesz, to też `✓` (zapis wg kroku 8).
 - Czysty gust i powtórka wyboru, który plan już uzasadnia, nie trafiają do
   raportu.
 - Jeśli nie ma nic wartego zmiany, powiedz to, ostempluj przegląd (krok 9) i
@@ -137,9 +147,8 @@ dotykaj przed odpowiedzią użytkownika (krok 10).
 Plan ma wyjść tak, jakby od początku był tak napisany:
 
 - Poprawione twierdzenie jest przepisane w swoim zdaniu, w miejscu.
-- Nowa faza jest wstawiona na właściwej pozycji, przenumerowana, z każdą
-  referencją `Depends on` i listą **Phases** u góry pliku zaktualizowanymi do
-  zgodności.
+- Nowa faza jest wstawiona na właściwej pozycji, przenumerowana, z sekcją
+  **Order** i listą **Phases** u góry pliku zaktualizowanymi do zgodności.
 - Usunięty zakres znika z linii Scope. Nie jest przekreślony, nie w nawiasie,
   nie oznaczony "dropped".
 - Żadnego śladu przeglądu w treści planu: bez "(fixed in review)", bez sekcji

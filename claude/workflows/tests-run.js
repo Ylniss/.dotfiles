@@ -59,6 +59,8 @@ const checkPrompt = repair =>
     : '') +
   '1. Uruchom pełny build i pełny zestaw testów projektu, komendami z CLAUDE.md, AGENTS.md lub konfiguracji repo — wszystko musi przejść. ' +
   'To jedyny pełny przebieg w tym runie: niczego nie zawężaj. Repo bez build i testów to nie gap — podaj w warnings, skąd to wiesz. ' +
+  'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
+  'chyba że CLAUDE.md lub AGENTS.md każe nim sprawdzać zmiany. ' +
   `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
 
 const repairPrompt = check =>

@@ -1,7 +1,7 @@
 # Build, lint i testy dotknięte zmianą
 
 Czytają go skill phase oraz weryfikatory i agenci naprawczy workflowów
-exec-plan-run, finish-run, code-review-run i tests-run. W trakcie pracy i weryfikacji
+exec-plan-run, finish-run i tests-run. W trakcie pracy i weryfikacji
 uruchamiaj tylko to, czego dotyczy zmiana. Pełny zestaw przechodzi raz, na
 końcu, w osobnym kroku.
 

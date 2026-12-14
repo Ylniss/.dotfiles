@@ -3,7 +3,7 @@ export const meta = {
   description: 'Etapy skilli przeglądu z finish.json po kolei: równoległe analizy skilli etapu, scalenie i równoległe zastosowanie ✓ po rozłącznych plikach z weryfikacją i naprawą',
 }
 
-const { finish, scope, reviewAgent, where, fullTests = true } = args
+const { finish, scope, reviewAgent, where, dir, fullTests = true } = args
 const MAX_REPAIRS = 3
 const FINDINGS_PER_APPLIER = 6
 
@@ -127,8 +127,16 @@ class Stop extends Error {
   }
 }
 
+const IN_DIR = dir
+  ? `Pracuj wyłącznie w katalogu ${dir} (worktree gita), nie w głównym katalogu repo. ` +
+    `Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc każdą komendę uruchamiaj jako \`git -C "${dir}" …\` albo \`cd "${dir}" && komenda\`, ` +
+    'a narzędziom plikowym podawaj ścieżki bezwzględne pod tym katalogiem. ' +
+    'Ścieżki od korzenia repo i komendy z dalszej części zlecenia dotyczą tego katalogu. Ścieżki pod ~/.claude czytaj bez zmian.\n\n'
+  : ''
+const agentInDir = (prompt, opts) => agent(IN_DIR + prompt, { ...opts, phase: where })
+
 async function runAgent(step, label, prompt, opts) {
-  const result = await agent(prompt, { ...opts, label, phase: where })
+  const result = await agentInDir(prompt, { ...opts, label })
   if (!result) throw new Stop(step, [`brak wyniku: ${label}`])
   return result
 }
@@ -155,7 +163,9 @@ const testsCheck = (r, changedFiles) =>
     ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
       `Pełny zestaw to \`${r.testCommand}\`: wyprowadź z niego węższe wywołanie, nie uruchamiaj go w całości. ` +
       `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
-    : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo.'
+    : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo. ' +
+      'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
+      'chyba że CLAUDE.md lub AGENTS.md każe nim sprawdzać zmiany.'
 
 const checkPrompt = (points, repair) =>
   'Weryfikacja faktów. Nie zmieniaj żadnych plików i niczego nie naprawiaj. Każdy niespełniony punkt zgłoś jako osobną pozycję gaps. ' +
@@ -234,7 +244,13 @@ const applyPrompt = (findings, files) =>
   findings.map((f, i) => `=== ${i + 1} · /${f.skill} ===\n${f.text}`).join('\n\n')
 
 // Lowercasing may wrongly join two files; that only costs parallelism.
-const fileKey = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+const normalizePath = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+// Worktree agents give file tools absolute paths, so findings may name one file both ways.
+const dirPrefix = dir && `${normalizePath(dir)}/`
+const fileKey = path => {
+  const key = normalizePath(path)
+  return dirPrefix && key.startsWith(dirPrefix) ? key.slice(dirPrefix.length) : key
+}
 
 // Parallel appliers must not edit the same file, so findings sharing a file stay in one task.
 function splitByFiles(findings) {
@@ -264,11 +280,10 @@ async function applyFindings(step, applyAgent, findings) {
 
   const results = await parallel(
     tasks.map((task, i) => () =>
-      agent(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
+      agentInDir(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
         ...applyAgent,
         schema: parallelApplyResult(task.length),
         label: `${step} zastosowanie ${i + 1}`,
-        phase: where,
       }),
     ),
   )
@@ -292,7 +307,7 @@ async function analyze(skill) {
 
   log(`${where}: ${step} → ${split.tasks.length} analizatorów`)
   const reports = await parallel(
-    split.tasks.map((task, i) => () => agent(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}`, phase: where })),
+    split.tasks.map((task, i) => () => agentInDir(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
   )
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
   return { skill, reports }

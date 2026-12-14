@@ -2,8 +2,8 @@
 name: plan
 description: >
   Wysokopoziomowe planowanie tematu w fazach. Krytykuje pomysł, doprecyzowuje
-  przez Q&A, zapisuje samodzielny plan do plans/<slug>.md. Użyj, gdy
-  użytkownik wywołuje "/plan <temat>".
+  przez Q&A, zapisuje samodzielny plan do plans/[slug].md. Użyj, gdy
+  użytkownik wywołuje "/plan [temat]".
 argument-hint: "<subject>"
 ---
 
@@ -50,10 +50,21 @@ krytyki.
 ### 2. Doprecyzuj
 
 Pętla: użytkownik odpowiada → wchłoń → pokaż, co nadal nierozstrzygnięte → pytaj
-dalej. Trzymaj strukturę planu na widoku (temat, cel, ograniczenia, fazy), żeby
-użytkownik widział, jak nabiera kształtu. Gdy nic nie zostało, zatrzymaj się i
-powiedz dosłownie: **"Plan is ready to save."** Czekaj na jawne zatwierdzenie
-przed zapisem pliku.
+dalej. Trzymaj strukturę planu na widoku (temat, cel, ograniczenia, fazy i ich
+**Order**), żeby użytkownik widział, jak nabiera kształtu.
+
+Gdy nic nie zostało, sprawdź kolejność wobec kodu, wg sekcji Order i Touches:
+
+- `Touches` każdej fazy ustal z kodu, który faza zmieni, łącznie ze wspólnymi
+  miejscami, które musi dopisać: rejestracje, konfiguracja, wspólne typy,
+  migracje.
+- Przy każdym poprzedniku potwierdź, że faza potrzebuje jego kodu lub wyniku.
+  Zbędnego usuń.
+- W każdej fali sprawdź nakładanie `Touches`. Usuń je podziałem na fazy wg
+  reguły 8, a gdy się nie da, dopisz poprzednika z nawiasem.
+
+Pokaż wynikowe **Order**, zatrzymaj się i powiedz dosłownie: **"Plan is ready
+to save."** Czekaj na jawne zatwierdzenie przed zapisem pliku.
 
 ### 3. Zapisz
 
@@ -69,6 +80,11 @@ _Reviewed: never_
 ## Phases
 - [ ] 1. <short name>
 - [ ] 2. <short name>
+- [ ] 3. <short name>
+
+## Order
+- Wave 1: 1, 2
+- Wave 2: 3 ← 1, 2 (<shared area>)
 
 ## Goal
 One paragraph. What "done" looks like.
@@ -89,7 +105,7 @@ Quirks, conventions, file paths, prior incidents, anything not derivable from a 
 - **Scope:** ...
 - **Done when:** ... (mergeable check — repo is not broken at end of phase)
 - **Risk:** low | medium | high
-- **Depends on:** none | phase N
+- **Touches:** files, directories and areas this phase changes
 
 (repeat per phase; single phase is fine if the work is small)
 
@@ -104,7 +120,10 @@ Lista **Phases** u góry pliku to indeks: numer fazy i jedna krótka linia na
 fazę. Bez celu, bez sha, bez szczegółów. Niesie ten sam znacznik stanu co
 odpowiadający nagłówek w **Phase detail**.
 
-### 4. Aktualizacja planu po fazie
+Sekcja **Order** to graf kolejności faz wg sekcji Order i Touches. Nie ma
+znaczników stanu i nie zmienia się po fazie.
+
+## Aktualizacja planu po fazie
 
 Gdy faza zmienia stan, zaktualizuj jej nagłówek w miejscu i ustaw ten sam
 znacznik na jej linii w liście **Phases** u góry pliku:
@@ -126,12 +145,37 @@ Zostaw linię **Reviewed** w spokoju. Stempluje ją tylko skill plan-review, wi�
 plan edytowany po ostatnim przeglądzie pokazuje się jako nieprzeglądany — i
 słusznie.
 
+## Order i Touches
+
+Sekcja **Order** i pola `Touches` decydują, które fazy /exec-plan wykona
+jednocześnie:
+
+- **Order** wypisuje każdą fazę dokładnie raz, w jej fali, a po `←` jej
+  poprzedników: `- Wave 2: 3 ← 1; 4 ← 1, 2 (router)`. Faza bez poprzedników
+  jest w Wave 1, każda inna w fali o jeden dalszej niż jej najpóźniejszy
+  poprzednik.
+- **Poprzednik** to faza, której kodu lub wyniku ta faza potrzebuje. Nie
+  wpisuj fazy tylko dlatego, że ma niższy numer: zbędny poprzednik wymusza
+  kolejność.
+- **Poprzednik z nawiasem** wymusza kolejność tylko dlatego, że `Touches` obu
+  faz się nakładają, a nawias nazywa wspólny obszar.
+- **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
+  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
+  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
+  Decisions log się nie liczą.
+- Dwie fazy mogą iść równolegle, gdy żadna nie jest poprzednikiem drugiej,
+  wprost ani przez inne fazy, a ich `Touches` się nie nakładają. Nakładają
+  się: ta sama ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam
+  obszar. Faza bez pola `Touches` albo z plikiem planu w `Touches` nakłada się
+  z każdą.
+
 ## Reguły podziału na fazy
 
 1. **Jedna faza, jeśli małe.** Praca na jeden logiczny PR z jednym zagadnieniem:
    nie fabrykuj faz.
-2. **Ryzyko na koniec domyślnie.** Niskie ryzyko idzie wcześnie, więc wychodzi
-   nawet, gdy późniejsze fazy utkną.
+2. **Ryzyko na koniec, gdy graf zostawia wybór.** Niskie ryzyko idzie wcześnie,
+   więc wychodzi nawet, gdy późniejsze fazy utkną. Samo ryzyko nie jest
+   poprzednikiem: fazy jednej fali i tak wychodzą niezależnie od siebie.
 3. **Wymuszona kolejność wygrywa.** Jeśli wysokoryzykowna zmiana fundamentów
    musi iść pierwsza (nie da się budować na zepsutej abstrakcji), daj ją
    pierwszą i zaznacz dlaczego w tej fazie.
@@ -139,3 +183,15 @@ słusznie.
    stanie.
 5. **Grupowanie logiczne lub wg ryzyka.** Faza może obejmować wiele zmian
    plików, jeśli dzielą jedno zagadnienie. Granulacja gruba, nie drobna.
+6. **Niezależne części osobno.** Części, które nie potrzebują się nawzajem i
+   zmieniają rozłączne pliki, zapisz jako osobne fazy bez wzajemnego
+   poprzednika, żeby mogły iść równolegle. Nie tnij w tym celu jednego
+   zagadnienia na kawałki.
+7. **Krótka ścieżka krytyczna.** Najdłuższy łańcuch poprzedników wyznacza, ile
+   fal potrwa wykonanie: graf szeroki bije długi łańcuch. Gdy faza potrzebuje
+   tylko części innej fazy, wydziel tę część do wcześniejszej fazy, zamiast
+   czekać na całość.
+8. **Wspólne miejsca osobno.** Gdy kilka faz zmieniłoby to samo miejsce
+   (rejestrację, konfigurację, wspólne typy), wydziel tę zmianę do małej
+   wcześniejszej fazy, od której wszystkie zależą. Gdy każda faza musi tam
+   dopisać coś własnego, zostaw nakładanie jako poprzednika z nawiasem.
