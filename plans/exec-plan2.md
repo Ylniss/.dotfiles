@@ -1,10 +1,10 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `45689c7`_
+_Last updated: 2026-12-14 — commit `f1ca697`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
-- [ ] 1. Przygotowanie: kopie, format planu, praca we wskazanym katalogu
+- [x] 1. Przygotowanie: kopie, format planu, praca we wskazanym katalogu
 - [ ] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
 - [!] 3. Test T1: plik a i wspólny plik
 - [!] 4. Test T2: plik b i wspólny plik
@@ -213,7 +213,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 
 ## Phase detail
 
-### [ ] Phase 1: Przygotowanie: kopie, format planu, praca we wskazanym katalogu
+### [x] Phase 1: Przygotowanie: kopie, format planu, praca we wskazanym katalogu
 - **Goal:** Komplet kopii z dwójką w nazwie, które wywołane po staremu
   działają jak oryginały, a dodatkowo znają nowy format planu i umieją
   pracować we wskazanym katalogu.
@@ -370,6 +370,30 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   `/exec-plan2`, który powstaje w fazach 1–2; odblokowuje je faza 2.
 - 2026-12-14 — faza 8 startuje jako `[!]` — wykonuje ją stary `/exec-plan` po
   teście; odblokowuje ją faza 7.
+- 2026-12-14 — komentarz migracyjny w kopiach skilli stoi pod frontmatterem,
+  a w kopiach workflowów w pierwszej linii, i nie podaje ścieżki oryginału
+  („ten sam plik bez dwójki”) — frontmatter musi zaczynać plik, a ścieżka
+  oryginału byłaby odwołaniem, którego zabrania Done when fazy 1.
+- 2026-12-14 — ⚠ tryb worktree w `phase2` włączają argumenty
+  `worktree <katalog> <notatka>` po `auto`, a plan idzie jako ścieżka
+  bezwzględna w pierwszym argumencie — wywołanie bez nich jest identyczne z
+  dzisiejszym `phase`, a tryb widać w argument-hint — alternatywa: ścieżki
+  podane prozą w prompcie wywołującego, bez nowych argumentów.
+- 2026-12-14 — ⚠ w trybie worktree `phase2` zapisuje w notatce wszystkie
+  decyzje jako gotowe wpisy Decisions log, a w wyniku zwraca tylko ⚠ — planu
+  nie wolno jej zapisać, więc bez tego zwykłe decyzje by przepadły —
+  alternatywa: notatka tylko z ⚠, zwykłe decyzje pominięte.
+- 2026-12-14 — ⚠ `finish2-run` bierze katalog roboczy w argumencie `dir` i
+  dokleja regułę pracy w katalogu na początku każdego promptu (podział,
+  analiza, scalenie, zastosowanie, weryfikacja, naprawa) — jedno miejsce
+  zamiast zmiany każdego promptu, a bez `dir` prompty są bajt w bajt jak w
+  oryginale — alternatywa: reguła wpleciona osobno w treść każdego promptu
+  i w komendy zakresu (`git -C` w `diffCommand`).
+- 2026-12-14 — ⚠ zwrot decyzji ⚠ w wyniku trybu worktree nakazuje prompt
+  wywołania `phase2` w `exec-plan2-run`, który pisze faza 2, a nie skill —
+  w trybie auto kontrakt wyniku niesie już prompt wywołującego, więc oba
+  tryby mają go w jednym miejscu — alternatywa: zdanie o zwrocie ⚠ w sekcji
+  Tryb worktree skilla `phase2`.
 
 ## Open questions
 
