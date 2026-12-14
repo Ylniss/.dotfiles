@@ -2,36 +2,66 @@
 // The original is frozen until phase 8 of that plan, so do not port changes to it; phase 8 removes this copy.
 export const meta = {
   name: 'exec-plan2-run',
-  description: 'Fazy planu: phase2 → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, potem finish, code-review i commit względem bazy',
+  description: 'Fazy planu falami: phase2 → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, fazy równoległe we własnych worktree z merge do bieżącego brancha, potem finish, code-review i commit względem bazy',
 }
 
-const { plan, planTracked, phases, multiPhase, finalFrom = 'finish', phaseModel, phaseEffort, reviewModel, reviewEffort, base, finish } = args
+const { plan, planTracked, root, branch, runDir, waves, multiPhase, finalFrom, phaseModel, phaseEffort, reviewModel, reviewEffort, base, finish } = args
 let verifiedHead = args.head
+const notes = new Set(args.notes)
 const MAX_REPAIRS = 3
 
 const PHASE_AGENT = { model: phaseModel, effort: phaseEffort }
 const REVIEW_AGENT = { model: reviewModel, effort: reviewEffort }
 const LIGHT_AGENT = { model: 'sonnet', effort: 'low' }
-const COMMIT_AGENT = { model: 'haiku', effort: 'low' }
+const MECHANICAL_AGENT = { model: 'haiku', effort: 'low' }
 
 const str = { type: 'string' }
+const DECISIONS = {
+  type: 'array',
+  description: 'Decyzje podjęte bez użytkownika, które mógłby rozstrzygnąć inaczej',
+  items: {
+    type: 'object',
+    properties: { decision: str, why: str, alternative: str },
+    required: ['decision', 'why', 'alternative'],
+  },
+}
+const TEST_COMMAND = { type: 'string', description: 'Komenda build i testów; pusta, gdy repo ich nie ma' }
 const PHASE_RESULT = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: ['done', 'blocked'] },
     blockReason: str,
-    decisions: {
-      type: 'array',
-      description: 'Decyzje podjęte bez użytkownika, które mógłby rozstrzygnąć inaczej',
-      items: {
-        type: 'object',
-        properties: { decision: str, why: str, alternative: str },
-        required: ['decision', 'why', 'alternative'],
-      },
-    },
-    testCommand: { type: 'string', description: 'Komenda build i testów; pusta, gdy repo ich nie ma' },
+    decisions: DECISIONS,
+    testCommand: TEST_COMMAND,
   },
   required: ['status', 'decisions', 'testCommand'],
+}
+const WORKTREE_RESULT = {
+  type: 'object',
+  properties: { created: { type: 'boolean' } },
+  required: ['created'],
+}
+const MERGE_RESULT = {
+  type: 'object',
+  properties: {
+    conflicts: {
+      type: 'array',
+      description: 'Każdy plik z konfliktem i sposób rozwiązania; pusta, gdy merge przeszedł bez konfliktów',
+      items: {
+        type: 'object',
+        properties: { file: str, resolution: str },
+        required: ['file', 'resolution'],
+      },
+    },
+    decisions: DECISIONS,
+    testCommand: TEST_COMMAND,
+  },
+  required: ['conflicts', 'decisions', 'testCommand'],
+}
+const CLEANUP_RESULT = {
+  type: 'object',
+  properties: { removed: { type: 'boolean' } },
+  required: ['removed'],
 }
 const COMMIT_RESULT = {
   type: 'object',
@@ -79,6 +109,8 @@ const decisions = []
 const skipped = []
 const rejected = []
 const repairs = []
+const merges = []
+const stops = []
 
 class Stop extends Error {
   constructor(where, step, gaps) {
@@ -130,7 +162,23 @@ const checkPrompt = (points, repair) =>
     : '') +
   points.map((p, i) => `${i + 1}. ${p}`).join('\n')
 
-async function runVerified(where, step, { executor, checker, repairer }, prompt, schema, pointsFor) {
+// An agent's cwd resets between Bash calls, so a worktree step has to repeat the directory in every prompt.
+const inDir = dir =>
+  `Pracuj wyłącznie w katalogu ${dir} (worktree gita), nie w głównym katalogu repo. ` +
+  `Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc każdą komendę uruchamiaj jako \`git -C "${dir}" …\` albo \`cd "${dir}" && komenda\`, ` +
+  'a narzędziom plikowym podawaj ścieżki bezwzględne pod tym katalogiem. ' +
+  'Ścieżki od korzenia repo i komendy z dalszej części zlecenia dotyczą tego katalogu. Ścieżki bezwzględne spoza niego i ścieżki pod ~/.claude czytaj bez zmian.\n\n'
+
+const consent = what =>
+  `Użytkownik zatwierdził ${what}, wywołując /exec-plan2: to jest zgoda, której reguły CLAUDE.md wymagają przed zmianą plików i commitem, więc nie pytaj o nią ponownie. `
+
+const RESUMED =
+  'Poprzedni run mógł przerwać ten krok w połowie, więc jego zmiany mogą już leżeć w katalogu roboczym. ' +
+  'Sprawdź zastany stan, kontynuuj na nim, nie zaczynaj od nowa i niczego nie odrzucaj.\n\n'
+
+async function runVerified(where, step, { executor, checker, repairer, dir }, task, schema, pointsFor) {
+  const here = dir ? inDir(dir) : ''
+  const prompt = here + task
   let result = await runAgent(where, step, step, prompt, { ...executor, schema })
   if (result.status === 'blocked') throw new Stop(where, step, [`faza zablokowana: ${result.blockReason}`])
 
@@ -142,7 +190,7 @@ async function runVerified(where, step, { executor, checker, repairer }, prompt,
       return result
     }
 
-    const check = await runAgent(where, step, `weryfikacja ${step}`, checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
+    const check = await runAgent(where, step, `weryfikacja ${step}`, here + checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
     checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
     if (!check.gaps.length && !check.blocked.length) return result
 
@@ -150,7 +198,7 @@ async function runVerified(where, step, { executor, checker, repairer }, prompt,
     if (round > MAX_REPAIRS) throw new Stop(where, step, failures)
 
     log(`${where}: ${step} → naprawa ${round}`)
-    const { repair: report, ...repaired } = await runAgent(where, step, `naprawa ${step}`, repairPrompt(prompt, result, check), {
+    const { repair: report, ...repaired } = await runAgent(where, step, `naprawa ${step}`, here + repairPrompt(task, result, check), {
       ...repairer,
       schema: withRepair(schema),
     })
@@ -162,20 +210,34 @@ async function runVerified(where, step, { executor, checker, repairer }, prompt,
   }
 }
 
-async function runPhase(where, n) {
+const notesHint = () => (notes.size ? ` Przed implementacją przeczytaj notatki wcześniejszych faz tego runu: ${[...notes].join(', ')}.` : '')
+
+// `worktree` is { dir, note } for a phase running beside others; without it the phase works in the root and updates the plan itself.
+async function runPhase(where, n, resumed, worktree) {
+  const skillArgs = worktree ? `${root}/${plan} ${n} auto worktree ${worktree.dir} ${worktree.note}` : `${plan} ${n} auto`
   const result = await runVerified(
     where,
     'phase',
-    { executor: PHASE_AGENT, checker: LIGHT_AGENT, repairer: PHASE_AGENT },
-    `Wywołaj skill phase2 z argumentami "${plan} ${n} auto". ` +
-      'W decisions zwróć każdy wpis ⚠ dopisany w tej fazie do Decisions log planu.',
+    { executor: PHASE_AGENT, checker: LIGHT_AGENT, repairer: PHASE_AGENT, dir: worktree?.dir },
+    (resumed ? RESUMED : '') +
+      `Wywołaj skill phase2 z argumentami "${skillArgs}". ` +
+      (worktree
+        ? 'W decisions zwróć każdą decyzję ⚠ zapisaną w notatce fazy.'
+        : 'W decisions zwróć każdy wpis ⚠ dopisany w tej fazie do Decisions log planu.') +
+      notesHint(),
     PHASE_RESULT,
     r => [
       'git status pokazuje zmiany w drzewie roboczym.',
-      `W ${plan} faza ${n} ma znacznik [x] w nagłówku w Phase detail i na liście Phases.`,
+      ...(worktree
+        ? [
+            `Plik notatki ${worktree.note} istnieje i mówi, co faza zmieniła, co założyła o pracy innych faz, czego jej brakowało i jakie wpisy idą do Decisions log.`,
+            ...(planTracked ? [`\`git status --porcelain -- ${plan}\` jest pusty: faza nie zmieniła kopii planu.`] : []),
+          ]
+        : [`W ${plan} faza ${n} ma znacznik [x] w nagłówku w Phase detail i na liście Phases.`]),
       testsCheck(r),
     ],
   )
+  if (worktree) notes.add(worktree.note)
   decisions.push(...result.decisions.map(d => ({ where, step: 'phase', ...d })))
 }
 
@@ -188,8 +250,8 @@ async function runWorkflow(where, step, name, workflowArgs) {
   }
 }
 
-async function runFinish(where, config, scope) {
-  const result = await runWorkflow(where, 'finish', 'finish2-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where })
+async function runFinish(where, config, scope, dir) {
+  const result = await runWorkflow(where, 'finish', 'finish2-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where, dir })
   checklist.push(...result.checklist)
   decisions.push(...result.decisions)
   skipped.push(...result.skipped)
@@ -206,57 +268,252 @@ async function runCodeReview(where) {
   if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
 }
 
-// Pinned to the last verified HEAD so only one fresh commit on top of it passes.
-async function runCommit(where, withPlan) {
+const TICKET_PREFIX =
+  'Jeśli ostatnie commity w `git log --oneline -10` mają prefiks ticketu (np. `WELLMIFY-1234 - `), poprzedź wiadomość takim prefiksem z numerem z nazwy bieżącego brancha. '
+const SEPARATE_CALLS =
+  '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. '
+
+// Pinned to `head` so only one fresh commit on top of it passes. Returns the new HEAD.
+async function runCommit(where, { head, dir, withPlan }) {
   const result = await runVerified(
     where,
     'commit',
-    { executor: COMMIT_AGENT, checker: COMMIT_AGENT, repairer: REVIEW_AGENT },
-    'Użytkownik zatwierdził ten commit, wywołując /exec-plan2: to jest zgoda, której reguły CLAUDE.md wymagają przed commitem, więc nie pytaj o nią ponownie. ' +
+    { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT, dir },
+    consent('ten commit') +
       'Zacommituj wszystkie zmiany: `git add -A`, potem `git commit` z jedną krótką linią opisującą, co zmieniono w kodzie. ' +
-      '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. ' +
+      SEPARATE_CALLS +
       'Bez nazwy planu, sluga i numeru fazy. Jeśli drzewo jest czyste, nie commituj i zwróć committed: false. ' +
-      'Jeśli ostatnie commity w `git log --oneline -10` mają prefiks ticketu (np. `WELLMIFY-1234 - `), poprzedź wiadomość takim prefiksem z numerem z nazwy bieżącego brancha. ' +
+      TICKET_PREFIX +
       'Zwróć sha HEAD po kroku i wiadomość.',
     COMMIT_RESULT,
     r => [
       '`git status --porcelain` jest pusty.',
       ...(r.committed
-        ? [
-            `HEAD to ${r.sha}, a \`git rev-parse HEAD~1\` to ${verifiedHead}.`,
-            `Wiadomość ostatniego commita to jedna krótka linia: "${r.message}".`,
-          ]
-        : [`HEAD to ${verifiedHead}.`]),
+        ? [`HEAD to ${r.sha}, a \`git rev-parse HEAD~1\` to ${head}.`, `Wiadomość ostatniego commita to jedna krótka linia: "${r.message}".`]
+        : [`HEAD to ${head}.`]),
       ...(withPlan ? [`Ostatni commit zawiera zmianę ${plan}.`] : []),
+    ],
+  )
+  return result.sha
+}
+
+async function createWorktree(where, phaseBranch, dir) {
+  await runVerified(
+    where,
+    'worktree',
+    { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT },
+    consent('utworzenie brancha i worktree tej fazy') +
+      `Utwórz je jedną komendą z czubka bieżącego brancha ${branch}: \`git -C "${root}" worktree add "${dir}" -b ${phaseBranch}\`. ` +
+      `Gdy branch ${phaseBranch} już istnieje bez worktree, podłącz go: \`git -C "${root}" worktree add "${dir}" ${phaseBranch}\`. ` +
+      'Gdy worktree pod tą ścieżką na tym branchu już istnieje, niczego nie twórz i zwróć created: false. Niczego innego nie zmieniaj.',
+    WORKTREE_RESULT,
+    () => [
+      `\`git -C "${root}" worktree list --porcelain\` zawiera worktree ${dir} na branchu refs/heads/${phaseBranch}.`,
+      `\`git -C "${dir}" rev-parse HEAD\` to ${verifiedHead}.`,
+    ],
+  )
+}
+
+// Leaves the merge uncommitted so that repairs after a red build land in the merge commit.
+async function runMerge(where, { n, phaseBranch, tip, note, waveNumbers }, resumed) {
+  const result = await runVerified(
+    where,
+    'merge',
+    { executor: PHASE_AGENT, checker: LIGHT_AGENT, repairer: PHASE_AGENT },
+    (resumed ? RESUMED : '') +
+      consent('ten merge i zmianę planu') +
+      `Jesteś agentem mergującym. Pracuj w głównym katalogu repo ${root}, na branchu ${branch}.\n` +
+      `1. Zmerguj branch fazy ${n}: \`git -C "${root}" merge --no-ff --no-commit ${phaseBranch}\`. Merge już w toku (istnieje MERGE_HEAD) kontynuuj na zastanym stanie.\n` +
+      `2. Konflikty rozwiąż, edytując pliki, tak by zachować intencję obu stron. Goal i Scope faz tej fali (${waveNumbers.join(', ')}) są w ${root}/${plan}, ` +
+      `a notatki faz w ${[...notes].join(', ')}. Nie odrzucaj zmian żadnej ze stron i nie używaj git rebase, reset --hard, restore, clean ani checkout --.\n` +
+      `3. Zaktualizuj ${root}/${plan} wg sekcji 4. Aktualizacja planu po fazie z ~/.claude/skills/plan2/SKILL.md: faza ${n} dostaje [x] w nagłówku w Phase detail z dopiskiem \` — ${tip.slice(0, 7)}\` ` +
+      `i [x] na liście Phases, do Decisions log wklej każdy wpis z notatki ${note}, podbij Last updated. ` +
+      'Rozwiązanie konfliktu, które użytkownik mógłby rozstrzygnąć inaczej, dopisz do Decisions log jako wpis ⚠ i zwróć w decisions.\n' +
+      `4. \`git -C "${root}" add -A\`. Nie commituj: commit merge'a robi następny krok, po weryfikacji.\n` +
+      'Nie uruchamiaj build ani testów, zrobi to weryfikator. W testCommand podaj tylko komendę, w conflicts każdy plik z konfliktem i sposób rozwiązania.',
+    MERGE_RESULT,
+    r => [
+      `\`git -C "${root}" rev-parse MERGE_HEAD\` to ${tip}: merge jest w toku i niezacommitowany.`,
+      '`git diff --name-only --diff-filter=U` jest pusty, a żaden zmieniony plik nie zawiera znaczników konfliktu.',
+      `W ${plan} faza ${n} ma znacznik [x] w nagłówku w Phase detail i na liście Phases.`,
+      `Każdy wpis do Decisions log z notatki ${note} jest w Decisions log w ${plan}.`,
+      testsCheck(r),
+    ],
+  )
+  merges.push({ where, branch: phaseBranch, conflicts: result.conflicts })
+  decisions.push(...result.decisions.map(d => ({ where, step: 'merge', ...d })))
+}
+
+async function runMergeCommit(where, { tip }) {
+  const result = await runVerified(
+    where,
+    'merge-commit',
+    { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT },
+    consent('ten commit merge\'a') +
+      `W głównym katalogu repo ${root} czeka zweryfikowany, niezacommitowany merge. Dokończ go: \`git add -A\`, potem \`git commit -m\` z jedną krótką linią ` +
+      `\`Merge <co zmieniła faza>\`, ułożoną z wiadomości commita fazy (\`git log -1 --format=%s ${tip}\`). ` +
+      SEPARATE_CALLS +
+      'Bez nazwy planu, sluga, numeru fazy i nazwy brancha. ' +
+      TICKET_PREFIX +
+      'Zwróć committed: true, sha HEAD po kroku i wiadomość.',
+    COMMIT_RESULT,
+    r => [
+      '`git status --porcelain` jest pusty.',
+      `HEAD to ${r.sha}, \`git rev-parse HEAD^1\` to ${verifiedHead}, a \`git rev-parse HEAD^2\` to ${tip}.`,
+      `Wiadomość ostatniego commita to jedna krótka linia: "${r.message}", która po ewentualnym prefiksie ticketu zaczyna się od "Merge ".`,
+      ...(planTracked ? [`\`git diff --name-only HEAD^1 HEAD\` zawiera ${plan}.`] : []),
     ],
   )
   verifiedHead = result.sha
 }
 
-const PHASE_STEPS = ['phase', 'finish', 'commit']
+async function runCleanup(where, { phaseBranch, dir }) {
+  await runVerified(
+    where,
+    'cleanup',
+    { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT },
+    consent('usunięcie worktree i brancha zmergowanej fazy') +
+      `Uruchom \`git -C "${root}" worktree remove "${dir}"\`, potem \`git -C "${root}" branch -d ${phaseBranch}\`. To, czego już nie ma, pomiń. ` +
+      'Nie używaj --force ani -D: odmowa gita znaczy, że zostały niezacommitowane lub niezmergowane zmiany. Zostaw je wtedy i zwróć removed: false.',
+    CLEANUP_RESULT,
+    () => [
+      `\`git -C "${root}" worktree list --porcelain\` nie zawiera worktree ${dir}.`,
+      `\`git -C "${root}" branch --list ${phaseBranch}\` jest pusty.`,
+    ],
+  )
+}
+
+// A lost entry only makes the next run redo a step, and the launcher checks state against git anyway.
+async function recordStep(where, id, step) {
+  const file = `${runDir}/${id}.state`
+  const written = await agent(
+    `Dopisz na końcu pliku ${file} jedną linię o treści \`${step}\`. Utwórz plik, jeśli go nie ma. Niczego innego nie zmieniaj i niczego nie sprawdzaj.`,
+    { ...MECHANICAL_AGENT, label: `stan ${step}`, phase: where },
+  )
+  if (!written) log(`${where}: nie zapisano kroku ${step} w ${file}`)
+}
+
+const SOLO_STEPS = ['phase', 'finish', 'commit']
+const WORKTREE_STEPS = ['worktree', 'phase', 'finish', 'commit', 'merge', 'merge-commit', 'cleanup']
 const FINAL_STEPS = ['finish', 'code-review', 'commit']
 
-let stop = null
-try {
-  // `from` and `finalFrom` resume where a previous run stopped.
-  for (const { n, name, from = 'phase' } of phases) {
-    const where = `F${n} · ${name}`
-    phase(where)
-    log(`Faza ${n}: ${name}${from === 'phase' ? '' : ` (od ${from})`}`)
-    const start = PHASE_STEPS.indexOf(from)
-    if (start <= 0) await runPhase(where, n)
-    if (start <= 1) await runFinish(where, PHASE_FINISH, PHASE_SCOPE)
-    await runCommit(where, planTracked)
+// `from` resumes where a previous run stopped; only its first step may have been cut off midway.
+async function runSteps(where, id, order, from, steps) {
+  const start = Math.max(order.indexOf(from), 0)
+  for (const [name, run] of Object.entries(steps)) {
+    const i = order.indexOf(name)
+    if (i < start) continue
+    await run(from !== undefined && i === start)
+    await recordStep(where, id, name)
   }
+}
 
+async function attempt(run) {
+  try {
+    await run()
+    return null
+  } catch (err) {
+    if (!(err instanceof Stop)) throw err
+    stops.push(err.stop)
+    return err.stop
+  }
+}
+
+async function runSolo({ n, name, from }) {
+  const where = `F${n} · ${name}`
+  phase(where)
+  log(`Faza ${n}: ${name}${from ? ` (od ${from})` : ''}`)
+  await runSteps(where, `phase-${n}`, SOLO_STEPS, from, {
+    phase: resumed => runPhase(where, n, resumed),
+    finish: () => runFinish(where, PHASE_FINISH, PHASE_SCOPE),
+    commit: async () => {
+      verifiedHead = await runCommit(where, { head: verifiedHead, withPlan: planTracked })
+    },
+  })
+}
+
+// `head` is the tip of an existing phase branch; a fresh phase branches off the current tip.
+function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
+  const where = `F${n} · ${name}`
+  const phaseBranch = `${branch}-${slug}`
+  const dir = `${root}/.claude/worktrees/${phaseBranch}`
+  const note = `${runDir}/phase-${n}.md`
+  let tip = head
+  const run = steps => runSteps(where, `phase-${n}`, WORKTREE_STEPS, from, steps)
+  const merging = () => ({ n, phaseBranch, dir, tip, note, waveNumbers })
+
+  return {
+    where,
+    create: () =>
+      run({
+        worktree: async () => {
+          await createWorktree(where, phaseBranch, dir)
+          tip = verifiedHead
+        },
+      }),
+    work: () =>
+      run({
+        phase: resumed => runPhase(where, n, resumed, { dir, note }),
+        finish: () => runFinish(where, PHASE_FINISH, PHASE_SCOPE, dir),
+        commit: async () => {
+          tip = await runCommit(where, { head: tip, dir, withPlan: false })
+        },
+      }),
+    merge: () =>
+      run({
+        merge: resumed => runMerge(where, merging(), resumed),
+        'merge-commit': () => runMergeCommit(where, merging()),
+        cleanup: () => runCleanup(where, merging()),
+      }),
+  }
+}
+
+async function runWave(wave) {
+  log(`Fala równoległa: ${wave.map(p => `F${p.n}`).join(', ')}`)
+  const members = wave.map(p => worktreePhase(p, wave.map(w => w.n)))
+
+  // One at a time, before any merge moves the tip: every worktree starts from the same commit.
+  const created = []
+  for (const member of members) if (!(await attempt(member.create))) created.push(member)
+
+  // Merges run in the root one at a time, in phase order, each as soon as its phase and the earlier merges are done.
+  let earlierMerges = Promise.resolve()
+  let unfinishedMerge = null
+  const chains = created.map(member => {
+    const worked = attempt(member.work)
+    const merged = Promise.all([worked, earlierMerges]).then(async ([failed]) => {
+      if (failed) return
+      if (unfinishedMerge) {
+        stops.push({ where: member.where, step: 'merge', gaps: [`główny katalog zajmuje niedokończony merge: ${unfinishedMerge}`] })
+        return
+      }
+      const stop = await attempt(member.merge)
+      if (stop && stop.step !== 'cleanup') unfinishedMerge = stop.where
+    })
+    earlierMerges = merged
+    return merged
+  })
+  await Promise.all(chains)
+}
+
+async function runFinal() {
   const where = `Końcowy (${base})`
   phase(where)
-  const start = FINAL_STEPS.indexOf(finalFrom)
-  if (start <= 0) await runFinish(where, FINAL_FINISH, BASE_SCOPE)
-  if (start <= 1) await runCodeReview(where)
-  await runCommit(where, false)
-} catch (err) {
-  if (!(err instanceof Stop)) throw err
-  stop = err.stop
+  await runSteps(where, 'final', FINAL_STEPS, finalFrom, {
+    finish: () => runFinish(where, FINAL_FINISH, BASE_SCOPE),
+    'code-review': () => runCodeReview(where),
+    commit: async () => {
+      verifiedHead = await runCommit(where, { head: verifiedHead, withPlan: false })
+    },
+  })
 }
-return { stop, checklist, decisions, skipped, rejected, repairs }
+
+// A phase with a slug works in its own worktree, also when a resumed run leaves it alone in its wave.
+for (const wave of waves) {
+  if (stops.length) break
+  if (wave.some(p => p.slug)) await runWave(wave)
+  else await attempt(() => runSolo(wave[0]))
+}
+if (!stops.length) await attempt(runFinal)
+
+return { stops, checklist, decisions, skipped, rejected, repairs, merges, notes: [...notes] }

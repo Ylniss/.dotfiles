@@ -1,16 +1,16 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `f1ca697`_
+_Last updated: 2026-12-14 — commit `056a486`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
 - [x] 1. Przygotowanie: kopie, format planu, praca we wskazanym katalogu
-- [ ] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
-- [!] 3. Test T1: plik a i wspólny plik
-- [!] 4. Test T2: plik b i wspólny plik
-- [!] 5. Test T3: plik c z treści T1 i T2
-- [!] 6. Test T4: plik d z treści T1 i T2
-- [!] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
+- [x] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
+- [ ] 3. Test T1: plik a i wspólny plik
+- [ ] 4. Test T2: plik b i wspólny plik
+- [ ] 5. Test T3: plik c z treści T1 i T2
+- [ ] 6. Test T4: plik d z treści T1 i T2
+- [ ] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
 - [!] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 
 ## Goal
@@ -248,7 +248,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Touches:** `claude/skills/{exec-plan2,phase2,plan2,plan-review2}/`,
   `claude/workflows/{exec-plan2-run,finish2-run}.js`
 
-### [ ] Phase 2: Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
+### [x] Phase 2: Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
 - **Goal:** `/exec-plan2` wykonuje plan falami wg Key decisions i wznawia
   przerwany run bez argumentu.
 - **Scope:**
@@ -281,7 +281,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Touches:** `claude/skills/exec-plan2/`, `claude/workflows/exec-plan2-run.js`,
   `plans/exec-plan2.md`
 
-### [!] Phase 3: Test T1: plik a i wspólny plik
+### [ ] Phase 3: Test T1: plik a i wspólny plik
 - **Goal:** Sztuczna faza testu exec-plan2; pierwsza z pary równoległej.
 - **Scope:** Utwórz `claude/exec-plan-test/a.md` i
   `claude/exec-plan-test/shared.md`. Pierwsza linia każdego pliku testowego w
@@ -294,7 +294,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 2
 - **Touches:** `claude/exec-plan-test/a.md`
 
-### [!] Phase 4: Test T2: plik b i wspólny plik
+### [ ] Phase 4: Test T2: plik b i wspólny plik
 - **Goal:** Sztuczna faza testu; druga z pary równoległej, konflikt z fazą 3.
 - **Scope:** Utwórz `claude/exec-plan-test/b.md` i
   `claude/exec-plan-test/shared.md` wg zasad z fazy 3, z drugą linią `T2`.
@@ -305,7 +305,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 2
 - **Touches:** `claude/exec-plan-test/b.md`
 
-### [!] Phase 5: Test T3: plik c z treści T1 i T2
+### [ ] Phase 5: Test T3: plik c z treści T1 i T2
 - **Goal:** Sztuczna faza testu; sprawdza, że faza zależna widzi zmergowane
   fazy 3 i 4.
 - **Scope:** Utwórz `claude/exec-plan-test/c.md`: komentarz jak w fazie 3,
@@ -316,7 +316,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 3, phase 4
 - **Touches:** `claude/exec-plan-test/c.md`
 
-### [!] Phase 6: Test T4: plik d z treści T1 i T2
+### [ ] Phase 6: Test T4: plik d z treści T1 i T2
 - **Goal:** Sztuczna faza testu; druga faza drugiej fali równoległej.
 - **Scope:** Utwórz `claude/exec-plan-test/d.md`: komentarz jak w fazie 3,
   potem druga linia z `a.md`, druga linia z `b.md`, potem `T4`. Brak `a.md`
@@ -326,7 +326,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 3, phase 4
 - **Touches:** `claude/exec-plan-test/d.md`
 
-### [!] Phase 7: Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
+### [ ] Phase 7: Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
 - **Goal:** Potwierdzić wynik testu, usunąć sztuczne pliki i oddać plan
   staremu exec-plan.
 - **Scope:**
@@ -394,6 +394,55 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   w trybie auto kontrakt wyniku niesie już prompt wywołującego, więc oba
   tryby mają go w jednym miejscu — alternatywa: zdanie o zwrocie ⚠ w sekcji
   Tryb worktree skilla `phase2`.
+
+- 2026-12-14 — fazy 3–7 zmienione z `[!]` na `[ ]` — faza 2 dostarczyła
+  `/exec-plan2`, który je wykonuje w runie 2.
+- 2026-12-14 — tryb fazy wyznacza pole `slug` w argumentach skryptu, nie
+  rozmiar fali — faza wznawiana, która po zmergowaniu rodzeństwa została sama
+  w fali, ma już branch i worktree i musi w nich dokończyć.
+- 2026-12-14 — skrypt zwraca listę `stops` zamiast jednego `stop` — w fali
+  równoległej może paść kilka faz naraz, a raport ma pokazać każdą.
+- 2026-12-14 — launcher przekazuje skryptowi `root`, `branch`, `runDir`,
+  `waves` i `notes`, a ścieżki brancha, worktree, stanu i notatki fazy składa
+  skrypt — skrypt nie czyta plików ani gita, a jedno miejsce składania
+  ścieżek nie pozwala launcherowi i skryptowi się rozjechać.
+- 2026-12-14 — ⚠ merge fazy to trzy weryfikowane kroki: `merge`
+  (`git merge --no-ff --no-commit`, konflikty, aktualizacja planu, bez
+  commita), `merge-commit` i `cleanup` — build i testy sprawdzają merge przed
+  commitem, więc poprawki agenta naprawczego i zmiana planu trafiają do
+  merge commita zamiast do osobnego commita po nim — alternatywa: jeden krok
+  z commitem od razu i osobny commit naprawczy przy czerwonej sumie.
+- 2026-12-14 — ⚠ stop na kroku `merge` lub `merge-commit` wstrzymuje merge
+  kolejnych faz tej fali (zostają zacommitowane na swoich branchach, do
+  wznowienia od `merge`) — root trzyma wtedy niedokończony merge i nie
+  przyjmie następnego; Key decisions mówi, że pozostałe fazy fali się
+  mergują, co działa tylko, gdy pada faza, a nie jej merge — alternatywa:
+  `git merge --abort` nieudanego merge'a i merge pozostałych faz.
+- 2026-12-14 — ⚠ worktree faz fali powstają pojedynczo na początku fali,
+  dopiero potem fazy ruszają równolegle — wszystkie startują z tego samego
+  commita, a równoległe `git worktree add` nie ścigają się o blokady gita —
+  alternatywa: każda faza tworzy swój worktree jako pierwszy krok
+  równoległego łańcucha.
+- 2026-12-14 — ⚠ faza zablokowana w worktree zostaje w planie jako `[ ]`,
+  a powód niesie tylko raport runu — w trybie worktree `phase2` nie zapisuje
+  planu, a agent mergujący nie rusza dla fazy, która nie doszła do commita;
+  ponowne `/exec-plan2` próbuje ją od kroku `phase` — alternatywa: lekki
+  agent oznacza ją `[!]` w planie w roocie z wpisem w Decisions log.
+- 2026-12-14 — ⚠ nieudany zapis stanu kroku nie zatrzymuje runu, tylko
+  trafia do logu — plik stanu służy wyłącznie wznawianiu, a launcher i tak
+  uzgadnia go z gitem — alternatywa: stop runu przy każdym nieudanym
+  zapisie.
+- 2026-12-14 — ⚠ przy wznowieniu launcher pomija pytania o implementację i
+  krok zapisu odpowiedzi z commitem planu; pyta tylko o niejednoznaczny stan
+  i harmonogram — root może zawierać zmiany wznawianego kroku, które commit
+  planu by wciągnął, a pytania zadał już run, który stanął — alternatywa:
+  pełna runda pytań także przy wznowieniu, z odpowiedziami zapisanymi w
+  planie bez commita.
+- 2026-12-14 — ⚠ pierwszy krok wznawianej fazy zawsze dostaje w prompcie
+  dopisek o możliwie zastanych zmianach, bez ustalania, czy krok faktycznie
+  przerwano — launcher nie odróżni kroku przerwanego od nierozpoczętego, a
+  dopisek nie szkodzi, gdy zmian nie ma — alternatywa: wpis „start kroku” w
+  pliku stanu, czyli drugi lekki agent na każdy krok.
 
 ## Open questions
 
