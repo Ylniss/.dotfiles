@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `6bd3e9a`_
+_Last updated: 2026-12-14 — commit `3a947b7`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -9,7 +9,7 @@ _Reviewed: 2026-12-14 — commit `45689c7`_
 - [x] 3. Test T1: plik a i wspólny plik
 - [x] 4. Test T2: plik b i wspólny plik
 - [x] 5. Test T3: plik c z treści T1 i T2
-- [ ] 6. Test T4: plik d z treści T1 i T2
+- [x] 6. Test T4: plik d z treści T1 i T2
 - [ ] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
 - [!] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 
@@ -316,7 +316,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 3, phase 4
 - **Touches:** `claude/exec-plan-test/c.md`
 
-### [ ] Phase 6: Test T4: plik d z treści T1 i T2
+### [x] Phase 6: Test T4: plik d z treści T1 i T2 — b6f8c29
 - **Goal:** Sztuczna faza testu; druga faza drugiej fali równoległej.
 - **Scope:** Utwórz `claude/exec-plan-test/d.md`: komentarz jak w fazie 3,
   potem druga linia z `a.md`, druga linia z `b.md`, potem `T4`. Brak `a.md`
@@ -476,6 +476,13 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   fazy 4 albo własne.
 - 2026-12-14 — weryfikacja fazy 5 to porównanie `c.md` z `shared.md` i
   `git status` — repo nie ma buildu ani testów.
+- 2026-12-14 — ⚠ komentarz w `d.md` przepisany dosłownie z pierwszej linii
+  `a.md` (brzmienie fazy 3) — komentarze `a.md` i `b.md` różnią się
+  interpunkcją, a Scope mówi „komentarz jak w fazie 3” — alternatywa:
+  brzmienie z `b.md` albo jedno brzmienie ujednolicone we wszystkich plikach
+  testowych.
+- 2026-12-14 — weryfikacja fazy 6 to odczyt `d.md` i `git status` — repo nie
+  ma buildu ani testów.
 
 ## Open questions
 
