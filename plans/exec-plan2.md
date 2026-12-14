@@ -1,13 +1,13 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `c3d31c6`_
+_Last updated: 2026-12-14 — commit `0eb44be`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
 - [x] 1. Przygotowanie: kopie, format planu, praca we wskazanym katalogu
 - [x] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
 - [x] 3. Test T1: plik a i wspólny plik
-- [ ] 4. Test T2: plik b i wspólny plik
+- [x] 4. Test T2: plik b i wspólny plik
 - [ ] 5. Test T3: plik c z treści T1 i T2
 - [ ] 6. Test T4: plik d z treści T1 i T2
 - [ ] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
@@ -294,7 +294,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 2
 - **Touches:** `claude/exec-plan-test/a.md`
 
-### [ ] Phase 4: Test T2: plik b i wspólny plik
+### [x] Phase 4: Test T2: plik b i wspólny plik — 78f428f
 - **Goal:** Sztuczna faza testu; druga z pary równoległej, konflikt z fazą 3.
 - **Scope:** Utwórz `claude/exec-plan-test/b.md` i
   `claude/exec-plan-test/shared.md` wg zasad z fazy 3, z drugą linią `T2`.
@@ -458,6 +458,18 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   alternatywa: dosłowny tekst komentarza ustalony w planie dla faz 3–6.
 - 2026-12-14 — weryfikacja fazy 3 to sprawdzenie treści obu plików i
   `git status` — repo nie ma buildu ani testów.
+- 2026-12-14 — ⚠ komentarz plików testowych fazy 4 to jedna linia HTML
+  `<!-- Sztuczny plik testu exec-plan2: celowy, nie zmieniać w przeglądzie. Usuwa go faza 7 planu plans/exec-plan2.md. -->`
+  — plan podaje treść komentarza, nie brzmienie, a faza 3 pisze swój
+  równolegle; przy merge'u `shared.md` zostaje jeden komentarz — alternatywa:
+  brzmienie ustalone dosłownie w planie, wspólne dla faz 3–6.
+- 2026-12-14 — ⚠ konflikt add/add w `claude/exec-plan-test/shared.md`
+  rozwiązany jako komentarz w brzmieniu fazy 3, potem `T1`, potem `T2` —
+  plan oczekuje jednego komentarza i obu linii w tej kolejności, a komentarz
+  fazy 3 był już na branchu docelowym; komentarze obu faz różnią się tylko
+  interpunkcją, więc `b.md` zachowuje brzmienie fazy 4 — alternatywa:
+  komentarz w brzmieniu fazy 4 albo ujednolicenie komentarza w `a.md`,
+  `b.md` i `shared.md`.
 
 ## Open questions
 
