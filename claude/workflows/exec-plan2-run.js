@@ -43,6 +43,8 @@ const WORKTREE_RESULT = {
 const MERGE_RESULT = {
   type: 'object',
   properties: {
+    status: { type: 'string', enum: ['done', 'blocked'] },
+    blockReason: str,
     conflicts: {
       type: 'array',
       description: 'Każdy plik z konfliktem i sposób rozwiązania; pusta, gdy merge przeszedł bez konfliktów',
@@ -55,7 +57,7 @@ const MERGE_RESULT = {
     decisions: DECISIONS,
     testCommand: TEST_COMMAND,
   },
-  required: ['conflicts', 'decisions', 'testCommand'],
+  required: ['status', 'conflicts', 'decisions', 'testCommand'],
 }
 const CLEANUP_RESULT = {
   type: 'object',
@@ -177,15 +179,15 @@ const RESUMED =
   'Sprawdź zastany stan, kontynuuj na nim, nie zaczynaj od nowa i niczego nie odrzucaj.\n\n'
 
 async function runVerified(where, step, { executor, checker, repairer, dir }, task, schema, pointsFor) {
-  const here = dir ? inDir(dir) : ''
-  const prompt = here + task
+  const dirPrompt = dir ? inDir(dir) : ''
+  const prompt = dirPrompt + task
   let result = await runAgent(where, step, step, prompt, { ...executor, schema })
   if (result.status === 'blocked') throw new Stop(where, step, [`faza zablokowana: ${result.blockReason}`])
 
   let repair = null
   for (let round = 1; ; round++) {
     const points = pointsFor(result)
-    const check = await runAgent(where, step, `weryfikacja ${step}`, here + checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
+    const check = await runAgent(where, step, `weryfikacja ${step}`, dirPrompt + checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
     checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
     if (!check.gaps.length && !check.blocked.length) return result
 
@@ -193,7 +195,7 @@ async function runVerified(where, step, { executor, checker, repairer, dir }, ta
     if (round > MAX_REPAIRS) throw new Stop(where, step, failures)
 
     log(`${where}: ${step} → naprawa ${round}`)
-    const { repair: report, ...repaired } = await runAgent(where, step, `naprawa ${step}`, here + repairPrompt(task, result, check), {
+    const { repair: report, ...repaired } = await runAgent(where, step, `naprawa ${step}`, dirPrompt + repairPrompt(task, result, check), {
       ...repairer,
       schema: withRepair(schema),
     })
@@ -235,7 +237,7 @@ async function runPhase(where, n, resumed, worktree) {
   decisions.push(...result.decisions.map(d => ({ where, step: 'phase', ...d })))
 }
 
-// A sub-workflow loads by name at call time, so a mid-run edit can break it; a Stop keeps the result.
+// A sub-workflow loads at call time, so a mid-run edit can break it; a Stop keeps the run's result.
 async function runWorkflow(where, step, name, workflowArgs) {
   try {
     return await workflow(name, workflowArgs)
@@ -267,7 +269,6 @@ const TICKET_PREFIX =
 const SEPARATE_CALLS =
   '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. '
 
-// Pinned to `head` so only one fresh commit on top of it passes.
 async function runCommit(where, { head, dir, withPlan }) {
   const result = await runVerified(
     where,
@@ -306,11 +307,10 @@ async function createWorktree(where, { head, phaseBranch, dir }) {
       `\`git -C "${dir}" rev-parse HEAD\` to ${head}.`,
     ],
   )
-  return head
 }
 
 // Leaves the merge uncommitted so repairs land in the merge commit.
-async function runMerge(where, { n, phaseBranch, tip, note, waveNumbers }, resumed) {
+async function runMerge(where, { n, phaseBranch, tip, note, wave }, resumed) {
   const result = await runVerified(
     where,
     'merge',
@@ -318,13 +318,17 @@ async function runMerge(where, { n, phaseBranch, tip, note, waveNumbers }, resum
     (resumed ? RESUMED : '') +
       consent('ten merge i zmianę planu') +
       `Jesteś agentem mergującym. Pracuj w głównym katalogu repo ${root}, na branchu ${branch}.\n` +
-      `1. Zmerguj branch fazy ${n}: \`git -C "${root}" merge --no-ff --no-commit ${phaseBranch}\`. Merge już w toku (istnieje MERGE_HEAD) kontynuuj na zastanym stanie.\n` +
-      `2. Konflikty rozwiąż, edytując pliki, tak by zachować intencję obu stron. Goal i Scope faz tej fali (${waveNumbers.join(', ')}) są w ${root}/${plan}, ` +
+      `1. Zmerguj branch fazy ${n}: \`git -C "${root}" merge --no-ff --no-commit ${phaseBranch}\`. ` +
+      `Gdy MERGE_HEAD już istnieje i to ${tip}, ten merge jest w toku: kontynuuj na zastanym stanie. ` +
+      'Inny MERGE_HEAD to merge innej fazy: niczego nie zmieniaj i zwróć status blocked z powodem.\n' +
+      `2. Konflikty rozwiąż, edytując pliki, tak by zachować intencję obu stron. Goal i Scope faz tej fali (${wave.map(p => p.n).join(', ')}) są w ${root}/${plan}, ` +
       `a notatki faz w ${[...notes].join(', ')}. Nie odrzucaj zmian żadnej ze stron i nie używaj git rebase, reset --hard, restore, clean ani checkout --.\n` +
       `3. Zaktualizuj ${root}/${plan} wg sekcji 4. Aktualizacja planu po fazie z ~/.claude/skills/plan2/SKILL.md: faza ${n} dostaje [x] w nagłówku w Phase detail z dopiskiem \` — ${tip.slice(0, 7)}\` ` +
       `i [x] na liście Phases, do Decisions log wklej każdy wpis z notatki ${note}, podbij Last updated. ` +
       'Rozwiązanie konfliktu, które użytkownik mógłby rozstrzygnąć inaczej, dopisz do Decisions log jako wpis ⚠ i zwróć w decisions.\n' +
       `4. \`git -C "${root}" add -A\`. Nie commituj: commit merge'a robi następny krok, po weryfikacji.\n` +
+      `Worktree faz tej fali (${wave.map(p => p.dir).join(', ')}) leżą pod głównym katalogiem repo, a inne fazy mogą w nich jeszcze pracować: ` +
+      'niczego w nich nie zmieniaj, a gdy build lub testy repo wciągają ich pliki, podaj testCommand, który je wyklucza. ' +
       'Nie uruchamiaj build ani testów, zrobi to weryfikator. W testCommand podaj tylko komendę, w conflicts każdy plik z konfliktem i sposób rozwiązania.',
     MERGE_RESULT,
     r => [
@@ -427,22 +431,19 @@ async function runInRoot({ n, name, from }) {
   })
 }
 
-// `head` is the tip of an existing phase branch.
-function worktreePhase({ n, name, phaseBranch, dir, from, head }, waveNumbers) {
+function worktreePhase({ n, name, phaseBranch, dir, from, tip, merging }, wave) {
   const where = `F${n} · ${name}`
   const note = `${runDir}/phase-${n}.md`
-  let tip = head
+  tip ??= verifiedHead
   const run = steps => runSteps(where, `phase-${n}`, WORKTREE_STEPS, from, steps)
-  const mergeArgs = () => ({ n, phaseBranch, dir, tip, note, waveNumbers })
+  const mergeArgs = () => ({ n, phaseBranch, dir, tip, note, wave })
 
   return {
     where,
-    resumesMerge: from === 'merge' || from === 'merge-commit',
+    merging,
     create: () =>
       run({
-        'create-worktree': async () => {
-          tip = await createWorktree(where, { head: head ?? verifiedHead, phaseBranch, dir })
-        },
+        'create-worktree': () => createWorktree(where, { head: tip, phaseBranch, dir }),
       }),
     work: () =>
       run({
@@ -465,15 +466,15 @@ function worktreePhase({ n, name, phaseBranch, dir, from, head }, waveNumbers) {
 
 async function runWave(wave) {
   log(`Fala równoległa: ${wave.map(p => `F${p.n}`).join(', ')}`)
-  const members = wave.map(p => worktreePhase(p, wave.map(w => w.n)))
+  const members = wave.map(p => worktreePhase(p, wave))
 
   // One at a time, before any merge moves the tip: every worktree starts from the same commit.
   const created = []
   for (const member of members) if (!(await catchStop(member.create))) created.push(member)
 
   // Merges run in the root one at a time, in phase order, each as soon as its phase and the earlier merges are done.
-  // A resumed merge goes first: its MERGE_HEAD in the root would swallow any other merge.
-  const order = [...created.filter(m => m.resumesMerge), ...created.filter(m => !m.resumesMerge)]
+  // The phase whose merge is in progress goes first: its MERGE_HEAD in the root would swallow any other merge.
+  const order = [...created.filter(m => m.merging), ...created.filter(m => !m.merging)]
   let earlierMerges = Promise.resolve()
   let unfinishedMerge = null
   for (const member of order) {
@@ -501,6 +502,11 @@ async function runFinal() {
       verifiedHead = await runCommit(where, { head: verifiedHead, withPlan: false })
     },
   })
+}
+
+// The launcher builds waves by hand, and without worktrees a wave would run only its first phase.
+if (waves.some(wave => wave.length > 1 && wave.some(p => !p.dir || !p.phaseBranch))) {
+  throw new Error('Każda faza fali z kilkoma fazami wymaga dir i phaseBranch.')
 }
 
 // A phase with a dir works in its own worktree, also when a resumed run leaves it alone in its wave.

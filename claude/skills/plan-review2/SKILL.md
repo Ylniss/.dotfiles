@@ -109,8 +109,7 @@ to, co zapisany plan czyni widocznym.
   masz rekomendacji, bo wybór zależy od zamiaru użytkownika, którego plan nie
   wypowiada, albo od założenia, którego nie dało się zweryfikować.
 - Wynik z opcjami nazywa w polu `fix` opcję, którą wprowadzasz, i odrzucane.
-  Alternatywa, której nie rekomendujesz, to też `✓`: trafia do **Key
-  decisions** jako odrzucona opcja z powodem.
+  Alternatywa, której nie rekomendujesz, to też `✓` (zapis wg kroku 8).
 - Czysty gust i powtórka wyboru, który plan już uzasadnia, nie trafiają do
   raportu.
 - Jeśli nie ma nic wartego zmiany, powiedz to, ostempluj przegląd (krok 9) i

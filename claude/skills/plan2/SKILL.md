@@ -108,19 +108,6 @@ Lista **Phases** u góry pliku to indeks: numer fazy i jedna krótka linia na
 fazę. Bez celu, bez sha, bez szczegółów. Niesie ten sam znacznik stanu co
 odpowiadający nagłówek w **Phase detail**.
 
-`Depends on` i `Touches` decydują, które fazy /exec-plan2 wykona jednocześnie:
-
-- **Depends on** znaczy „potrzebuje kodu lub wyniku tej fazy”. Nie wpisuj fazy
-  tylko dlatego, że ma niższy numer: zbędna zależność wymusza kolejność.
-- **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
-  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
-  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
-  Decisions log się nie liczą.
-- Dwie fazy mogą iść równolegle, gdy żadna nie zależy od drugiej, wprost ani
-  przez inne fazy, a ich `Touches` się nie nakładają. Nakładają się: ta sama
-  ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam obszar. Faza bez
-  pola `Touches` albo z plikiem planu w `Touches` nakłada się z każdą.
-
 ### 4. Aktualizacja planu po fazie
 
 Gdy faza zmienia stan, zaktualizuj jej nagłówek w miejscu i ustaw ten sam
@@ -142,6 +129,21 @@ alternatywa: …`.
 Zostaw linię **Reviewed** w spokoju. Stempluje ją tylko skill plan-review2, więc
 plan edytowany po ostatnim przeglądzie pokazuje się jako nieprzeglądany — i
 słusznie.
+
+## Depends on i Touches
+
+`Depends on` i `Touches` decydują, które fazy /exec-plan2 wykona jednocześnie:
+
+- **Depends on** znaczy „potrzebuje kodu lub wyniku tej fazy”. Nie wpisuj fazy
+  tylko dlatego, że ma niższy numer: zbędna zależność wymusza kolejność.
+- **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
+  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
+  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
+  Decisions log się nie liczą.
+- Dwie fazy mogą iść równolegle, gdy żadna nie zależy od drugiej, wprost ani
+  przez inne fazy, a ich `Touches` się nie nakładają. Nakładają się: ta sama
+  ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam obszar. Faza bez
+  pola `Touches` albo z plikiem planu w `Touches` nakłada się z każdą.
 
 ## Reguły podziału na fazy
 

@@ -249,7 +249,13 @@ const applyPrompt = (findings, files) =>
   findings.map((f, i) => `=== ${i + 1} · /${f.skill} ===\n${f.text}`).join('\n\n')
 
 // Lowercasing may wrongly join two files; that only costs parallelism.
-const fileKey = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+const normalizePath = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+// Worktree agents give file tools absolute paths, so findings may name one file both ways.
+const dirPrefix = dir && `${normalizePath(dir)}/`
+const fileKey = path => {
+  const key = normalizePath(path)
+  return dirPrefix && key.startsWith(dirPrefix) ? key.slice(dirPrefix.length) : key
+}
 
 // Parallel appliers must not edit the same file, so findings sharing a file stay in one task.
 function splitByFiles(findings) {

@@ -80,11 +80,9 @@ kodu. Poproś o zgodę — zatwierdza ona kod tylko dla zakresu tej fazy.
 
 Wczytaj `~/.claude/skills/clarify/SKILL.md`, `~/.claude/skills/polish/SKILL.md`
 i ich plik wspólny `~/.claude/skills/_shared/report.md`. Zastosuj kryteria
-przeglądu obu skilli (clarify: esencja komentarzy + bezpośredniość nazw; polish:
-uproszczenie, optymalizacja, nowoczesne wzorce bibliotek — poparte context7)
-tylko do diffa fazy — zmian tej fazy, nie całego `git diff HEAD`. Tylko raport:
-pomiń własne kroki apply/ask tych skilli i scal oba przeglądy w jedną numerowaną
-listę wyników.
+przeglądu obu skilli tylko do diffa fazy — zmian tej fazy, nie całego
+`git diff HEAD`. Tylko raport: pomiń własne kroki apply/ask tych skilli i scal
+oba przeglądy w jedną numerowaną listę wyników.
 
 ### 6. Bramka przeglądu
 

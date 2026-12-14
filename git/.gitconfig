@@ -40,5 +40,6 @@
 	ui = auto
 [safe]
 	directory = C:/Users/zupqa/Stuff/Repo/wide-soundstage
+	directory = C:/Users/zupqa/Stuff/Repo/cllk
 [pull]
 	rebase = false

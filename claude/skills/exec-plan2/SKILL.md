@@ -6,6 +6,7 @@ description: >
   końcu finish, code-review i commit względem bazy. Użyj, gdy użytkownik
   wywołuje "/exec-plan2".
 argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <plan> [baza]"
+disable-model-invocation: true
 ---
 
 <!-- Celowa kopia na czas migracji z plans/exec-plan2.md. Oryginał bez dwójki
@@ -42,11 +43,13 @@ argument-hint i zakończ.
 ## 2. Stan poprzedniego runu
 
 Katalog runu to `<git-common-dir>/exec-plan/<slug planu>/`
-(`git rev-parse --git-common-dir`, ścieżka bezwzględna). Workflow trzyma w nim
+(`git rev-parse --path-format=absolute --git-common-dir`). Workflow trzyma w nim
 `phase-<N>.state` i `final.state` (jedna linia na zweryfikowany krok, w
 kolejności) oraz notatki `phase-<N>.md` faz równoległych. Katalog istnieje →
-poprzedni run stanął lub został przerwany i ten run go wznawia. Brak katalogu
-→ świeży run: pomiń resztę tego kroku.
+poprzedni run stanął lub został przerwany i ten run go wznawia. Wyjątek:
+`final.state` kończy się linią `commit` → poprzedni run doszedł do końca, a
+przerwano go przed usunięciem katalogu: usuń katalog. Brak katalogu → świeży
+run: pomiń resztę tego kroku.
 
 Kroki fazy w roocie: `phase`, `finish`, `commit`. Kroki fazy w worktree:
 `create-worktree`, `phase`, `finish`, `commit`, `merge`, `merge-commit`,
@@ -70,6 +73,10 @@ rozjeździe wygrywa:
   roboczym → `finish` albo `commit` wg stanu. Inaczej `phase`.
 - **Etap końcowy:** wszystkie fazy gotowe → krok po ostatniej linii
   `final.state`, a bez pliku `finish`.
+
+Plan ignorowany przez git (`git check-ignore`) nie ma znaczników w `HEAD`:
+zamiast `[x]` w planie w `HEAD` sprawdzaj linię `merge-commit` w pliku stanu
+fazy w worktree albo linię `commit` w pliku stanu fazy w roocie.
 
 Niejednoznaczność trafia do pytań z kroku 5, z rekomendacją: branch fazy bez
 worktree lub worktree bez brancha, brudny root, którego nie tłumaczy ani faza w
@@ -107,8 +114,8 @@ Zatrzymaj się z powodem, gdy:
   `<git-root>/.claude/worktrees/<bieżący>-<slug>`. Workflow dostaje gotowe
   nazwy i sam ich nie składa, więc krok 2 i workflow się nie rozjadą.
 - Któraś fala ma co najmniej dwie fazy → pokaż harmonogram (fale, fazy,
-  branche) jako pytanie do potwierdzenia w kroku 5. Plan w pełni sekwencyjny
-  bez nakładania → jedna linia informacyjna, bez pytania.
+  branche) jako pytanie do potwierdzenia w kroku 5. Inaczej → jedna linia
+  informacyjna, bez pytania.
 
 ## 5. Pytania
 
@@ -147,25 +154,26 @@ branche, worktree, merge i usuwanie zmergowanych branchy.
   `<git-common-dir>/info/exclude` i powiedz to w jednej linii.
 - Utwórz katalog runu, jeśli go nie ma.
 - Wczytaj `~/.claude/skills/finish/finish.json`.
-- Uruchom Workflow z `name` = `exec-plan2-run` i `args`:
+- Uruchom Workflow z `name` = `exec-plan2-run` i `args`, każda ścieżka z
+  ukośnikami `/`:
   - `plan` — ścieżka planu od korzenia repo,
   - `root` — bezwzględna ścieżka korzenia repo (`git rev-parse
-    --show-toplevel`, z ukośnikami `/`),
+    --show-toplevel`),
   - `branch` — bieżący branch,
-  - `runDir` — bezwzględna ścieżka katalogu runu, z ukośnikami `/`,
+  - `runDir` — bezwzględna ścieżka katalogu runu,
   - `waves` — fale w kolejności, każda to lista faz `{ n, name }` w kolejności
     numerów. Faza w worktree dostaje też `phaseBranch` i `dir`: branch i
-    bezwzględną ścieżkę worktree wg reguły nazw z kroku 4, z ukośnikami `/`.
+    bezwzględną ścieżkę worktree wg reguły nazw z kroku 4.
     Faza wznawiana dostaje `from`
-    z krokiem startowym, a gdy jej branch istnieje, także `head` z sha czubka
-    tego brancha. Pusta przy wznowieniu etapu końcowego,
+    z krokiem startowym, a gdy jej branch istnieje, także `tip` z sha czubka
+    tego brancha. Faza, której czubek to `MERGE_HEAD` roota, dostaje też
+    `merging: true`. Pusta przy wznowieniu etapu końcowego,
   - `notes` — bezwzględne ścieżki notatek `phase-<N>.md`, które już leżą w
     katalogu runu; pusta lista przy świeżym runie,
   - `multiPhase` — czy plan ma więcej niż jedną fazę,
   - `finalFrom` — krok startowy wznawianego etapu końcowego; pomiń bez
     takiego wznowienia,
-  - `head` — sha HEAD roota: po commicie planu z kroku 6, a przy wznowieniu
-    bieżący,
+  - `head` — sha HEAD roota po kroku 6,
   - `planTracked` — false, gdy plan jest ignorowany przez git,
   - `phaseModel`, `phaseEffort`, `reviewModel`, `reviewEffort`, `base`,
   - `finish` — zawartość `finish.json`.
