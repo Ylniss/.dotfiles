@@ -6,9 +6,8 @@ description: >
 argument-hint: "[plan] [N] [auto] [worktree <katalog> <notatka>]"
 ---
 
-<!-- Kopia na czas migracji z plans/exec-plan2.md. Duplikacja z oryginałem (ten
-sam skill bez dwójki w nazwie) jest celowa. Oryginał jest zamrożony do fazy 8
-tego planu: nie przenoś do niego zmian z tej kopii. Tę kopię usuwa faza 8. -->
+<!-- Celowa kopia na czas migracji z plans/exec-plan2.md. Oryginał bez dwójki
+jest zamrożony do fazy 8, która usuwa tę kopię: nie przenoś do niego zmian. -->
 
 # Phase 2
 
@@ -124,8 +123,8 @@ wpis ⚠ wg skilla plan2.
 Włącza go wywołujący (np. /exec-plan2 dla fazy idącej równolegle z innymi),
 zawsze razem z `auto`: po `auto` podaje `worktree`, bezwzględną ścieżkę
 katalogu roboczego i bezwzględną ścieżkę pliku notatki, a plan podaje ścieżką
-bezwzględną do pliku w głównym katalogu repo. Bez `worktree` ta sekcja nie
-obowiązuje. Reszta przebiegu jak w trybie auto, poza:
+bezwzględną do pliku w głównym katalogu repo. Reszta przebiegu jak w trybie
+auto, poza:
 
 - **Katalog roboczy.** Czytaj, zmieniaj, buduj i testuj tylko w katalogu
   roboczym. Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc
@@ -136,8 +135,7 @@ obowiązuje. Reszta przebiegu jak w trybie auto, poza:
 - **Plan tylko do odczytu.** Czytaj plan z podanej ścieżki. Nie zapisuj go ani
   jego kopii w katalogu roboczym: znaczników faz, Last updated i Decisions log
   nie dotykasz. Zapisze je wywołujący po zmergowaniu fazy.
-- **Krok 3:** decyzji nie dopisujesz do Decisions log. Każda trafia do notatki
-  jako gotowy wpis. Faza niewykonalna jak zaplanowano → nie oznaczaj jej `[!]`,
+- **Krok 3:** faza niewykonalna jak zaplanowano → nie oznaczaj jej `[!]`,
   napisz notatkę i zakończ, zgłaszając blokadę z powodem.
 - **Brak czegoś od fazy równoległej.** Inne fazy pracują w tym samym czasie we
   własnych katalogach i ich zmian tu nie ma. Gdy potrzebujesz czegoś, co ma

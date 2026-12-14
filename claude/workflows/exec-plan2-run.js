@@ -1,5 +1,4 @@
-// Migration copy for plans/exec-plan2.md: the duplication with the original (same file without the 2) is intentional.
-// The original is frozen until phase 8 of that plan, so do not port changes to it; phase 8 removes this copy.
+// Intentional copy of exec-plan-run.js for plans/exec-plan2.md; the original stays frozen until phase 8 removes this copy.
 export const meta = {
   name: 'exec-plan2-run',
   description: 'Fazy planu falami: phase2 → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, fazy równoległe we własnych worktree z merge do bieżącego brancha, potem finish, code-review i commit względem bazy',
@@ -162,7 +161,6 @@ const checkPrompt = (points, repair) =>
     : '') +
   points.map((p, i) => `${i + 1}. ${p}`).join('\n')
 
-// An agent's cwd resets between Bash calls, so a worktree step has to repeat the directory in every prompt.
 const inDir = dir =>
   `Pracuj wyłącznie w katalogu ${dir} (worktree gita), nie w głównym katalogu repo. ` +
   `Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc każdą komendę uruchamiaj jako \`git -C "${dir}" …\` albo \`cd "${dir}" && komenda\`, ` +
@@ -185,11 +183,6 @@ async function runVerified(where, step, { executor, checker, repairer, dir }, ta
   let repair = null
   for (let round = 1; ; round++) {
     const points = pointsFor(result)
-    if (!points.length) {
-      checklist.push({ where, step, round, gaps: [], warnings: [] })
-      return result
-    }
-
     const check = await runAgent(where, step, `weryfikacja ${step}`, here + checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
     checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
     if (!check.gaps.length && !check.blocked.length) return result
@@ -212,7 +205,6 @@ async function runVerified(where, step, { executor, checker, repairer, dir }, ta
 
 const notesHint = () => (notes.size ? ` Przed implementacją przeczytaj notatki wcześniejszych faz tego runu: ${[...notes].join(', ')}.` : '')
 
-// `worktree` is { dir, note } for a phase running beside others; without it the phase works in the root and updates the plan itself.
 async function runPhase(where, n, resumed, worktree) {
   const skillArgs = worktree ? `${root}/${plan} ${n} auto worktree ${worktree.dir} ${worktree.note}` : `${plan} ${n} auto`
   const result = await runVerified(
@@ -273,7 +265,7 @@ const TICKET_PREFIX =
 const SEPARATE_CALLS =
   '`git add -A` i `git commit -m` uruchom każde osobnym wywołaniem Bash, bez łączenia z innymi komendami, a w wiadomości nie używaj apostrofów. '
 
-// Pinned to `head` so only one fresh commit on top of it passes. Returns the new HEAD.
+// Pinned to `head` so only one fresh commit on top of it passes.
 async function runCommit(where, { head, dir, withPlan }) {
   const result = await runVerified(
     where,
@@ -297,7 +289,7 @@ async function runCommit(where, { head, dir, withPlan }) {
   return result.sha
 }
 
-async function createWorktree(where, phaseBranch, dir) {
+async function createWorktree(where, { head, phaseBranch, dir }) {
   await runVerified(
     where,
     'worktree',
@@ -309,12 +301,13 @@ async function createWorktree(where, phaseBranch, dir) {
     WORKTREE_RESULT,
     () => [
       `\`git -C "${root}" worktree list --porcelain\` zawiera worktree ${dir} na branchu refs/heads/${phaseBranch}.`,
-      `\`git -C "${dir}" rev-parse HEAD\` to ${verifiedHead}.`,
+      `\`git -C "${dir}" rev-parse HEAD\` to ${head}.`,
     ],
   )
+  return head
 }
 
-// Leaves the merge uncommitted so that repairs after a red build land in the merge commit.
+// Leaves the merge uncommitted so repairs land in the merge commit.
 async function runMerge(where, { n, phaseBranch, tip, note, waveNumbers }, resumed) {
   const result = await runVerified(
     where,
@@ -344,7 +337,7 @@ async function runMerge(where, { n, phaseBranch, tip, note, waveNumbers }, resum
   decisions.push(...result.decisions.map(d => ({ where, step: 'merge', ...d })))
 }
 
-async function runMergeCommit(where, { tip }) {
+async function runMergeCommit(where, { head, tip }) {
   const result = await runVerified(
     where,
     'merge-commit',
@@ -359,12 +352,12 @@ async function runMergeCommit(where, { tip }) {
     COMMIT_RESULT,
     r => [
       '`git status --porcelain` jest pusty.',
-      `HEAD to ${r.sha}, \`git rev-parse HEAD^1\` to ${verifiedHead}, a \`git rev-parse HEAD^2\` to ${tip}.`,
+      `HEAD to ${r.sha}, \`git rev-parse HEAD^1\` to ${head}, a \`git rev-parse HEAD^2\` to ${tip}.`,
       `Wiadomość ostatniego commita to jedna krótka linia: "${r.message}", która po ewentualnym prefiksie ticketu zaczyna się od "Merge ".`,
       ...(planTracked ? [`\`git diff --name-only HEAD^1 HEAD\` zawiera ${plan}.`] : []),
     ],
   )
-  verifiedHead = result.sha
+  return result.sha
 }
 
 async function runCleanup(where, { phaseBranch, dir }) {
@@ -383,9 +376,9 @@ async function runCleanup(where, { phaseBranch, dir }) {
   )
 }
 
-// A lost entry only makes the next run redo a step, and the launcher checks state against git anyway.
-async function recordStep(where, id, step) {
-  const file = `${runDir}/${id}.state`
+// A lost entry only makes the next run redo a step.
+async function recordStep(where, stateName, step) {
+  const file = `${runDir}/${stateName}.state`
   const written = await agent(
     `Dopisz na końcu pliku ${file} jedną linię o treści \`${step}\`. Utwórz plik, jeśli go nie ma. Niczego innego nie zmieniaj i niczego nie sprawdzaj.`,
     { ...MECHANICAL_AGENT, label: `stan ${step}`, phase: where },
@@ -393,22 +386,22 @@ async function recordStep(where, id, step) {
   if (!written) log(`${where}: nie zapisano kroku ${step} w ${file}`)
 }
 
-const SOLO_STEPS = ['phase', 'finish', 'commit']
+const ROOT_STEPS = ['phase', 'finish', 'commit']
 const WORKTREE_STEPS = ['worktree', 'phase', 'finish', 'commit', 'merge', 'merge-commit', 'cleanup']
 const FINAL_STEPS = ['finish', 'code-review', 'commit']
 
-// `from` resumes where a previous run stopped; only its first step may have been cut off midway.
-async function runSteps(where, id, order, from, steps) {
+// Only the first step of a resumed run may have been cut off midway.
+async function runSteps(where, stateName, order, from, steps) {
   const start = Math.max(order.indexOf(from), 0)
   for (const [name, run] of Object.entries(steps)) {
     const i = order.indexOf(name)
     if (i < start) continue
-    await run(from !== undefined && i === start)
-    await recordStep(where, id, name)
+    await run(name === from)
+    await recordStep(where, stateName, name)
   }
 }
 
-async function attempt(run) {
+async function catchStop(run) {
   try {
     await run()
     return null
@@ -419,11 +412,11 @@ async function attempt(run) {
   }
 }
 
-async function runSolo({ n, name, from }) {
+async function runInRoot({ n, name, from }) {
   const where = `F${n} · ${name}`
   phase(where)
   log(`Faza ${n}: ${name}${from ? ` (od ${from})` : ''}`)
-  await runSteps(where, `phase-${n}`, SOLO_STEPS, from, {
+  await runSteps(where, `phase-${n}`, ROOT_STEPS, from, {
     phase: resumed => runPhase(where, n, resumed),
     finish: () => runFinish(where, PHASE_FINISH, PHASE_SCOPE),
     commit: async () => {
@@ -432,7 +425,7 @@ async function runSolo({ n, name, from }) {
   })
 }
 
-// `head` is the tip of an existing phase branch; a fresh phase branches off the current tip.
+// `head` is the tip of an existing phase branch.
 function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
   const where = `F${n} · ${name}`
   const phaseBranch = `${branch}-${slug}`
@@ -440,15 +433,15 @@ function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
   const note = `${runDir}/phase-${n}.md`
   let tip = head
   const run = steps => runSteps(where, `phase-${n}`, WORKTREE_STEPS, from, steps)
-  const merging = () => ({ n, phaseBranch, dir, tip, note, waveNumbers })
+  const mergeArgs = () => ({ n, phaseBranch, dir, tip, note, waveNumbers })
 
   return {
     where,
+    resumesMerge: from === 'merge' || from === 'merge-commit',
     create: () =>
       run({
         worktree: async () => {
-          await createWorktree(where, phaseBranch, dir)
-          tip = verifiedHead
+          tip = await createWorktree(where, { head: head ?? verifiedHead, phaseBranch, dir })
         },
       }),
     work: () =>
@@ -461,9 +454,11 @@ function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
       }),
     merge: () =>
       run({
-        merge: resumed => runMerge(where, merging(), resumed),
-        'merge-commit': () => runMergeCommit(where, merging()),
-        cleanup: () => runCleanup(where, merging()),
+        merge: resumed => runMerge(where, mergeArgs(), resumed),
+        'merge-commit': async () => {
+          verifiedHead = await runMergeCommit(where, { head: verifiedHead, tip })
+        },
+        cleanup: () => runCleanup(where, mergeArgs()),
       }),
   }
 }
@@ -474,26 +469,26 @@ async function runWave(wave) {
 
   // One at a time, before any merge moves the tip: every worktree starts from the same commit.
   const created = []
-  for (const member of members) if (!(await attempt(member.create))) created.push(member)
+  for (const member of members) if (!(await catchStop(member.create))) created.push(member)
 
   // Merges run in the root one at a time, in phase order, each as soon as its phase and the earlier merges are done.
+  // A resumed merge goes first: its MERGE_HEAD in the root would swallow any other merge.
+  const order = [...created.filter(m => m.resumesMerge), ...created.filter(m => !m.resumesMerge)]
   let earlierMerges = Promise.resolve()
   let unfinishedMerge = null
-  const chains = created.map(member => {
-    const worked = attempt(member.work)
-    const merged = Promise.all([worked, earlierMerges]).then(async ([failed]) => {
+  for (const member of order) {
+    const workStop = catchStop(member.work)
+    earlierMerges = Promise.all([workStop, earlierMerges]).then(async ([failed]) => {
       if (failed) return
       if (unfinishedMerge) {
         stops.push({ where: member.where, step: 'merge', gaps: [`główny katalog zajmuje niedokończony merge: ${unfinishedMerge}`] })
         return
       }
-      const stop = await attempt(member.merge)
+      const stop = await catchStop(member.merge)
       if (stop && stop.step !== 'cleanup') unfinishedMerge = stop.where
     })
-    earlierMerges = merged
-    return merged
-  })
-  await Promise.all(chains)
+  }
+  await earlierMerges
 }
 
 async function runFinal() {
@@ -512,8 +507,8 @@ async function runFinal() {
 for (const wave of waves) {
   if (stops.length) break
   if (wave.some(p => p.slug)) await runWave(wave)
-  else await attempt(() => runSolo(wave[0]))
+  else await catchStop(() => runInRoot(wave[0]))
 }
-if (!stops.length) await attempt(runFinal)
+if (!stops.length) await catchStop(runFinal)
 
 return { stops, checklist, decisions, skipped, rejected, repairs, merges, notes: [...notes] }

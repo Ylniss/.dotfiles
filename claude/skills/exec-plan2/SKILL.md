@@ -8,9 +8,8 @@ description: >
 argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <plan> [baza]"
 ---
 
-<!-- Kopia na czas migracji z plans/exec-plan2.md. Duplikacja z oryginałem (ten
-sam skill bez dwójki w nazwie) jest celowa. Oryginał jest zamrożony do fazy 8
-tego planu: nie przenoś do niego zmian z tej kopii. Tę kopię usuwa faza 8. -->
+<!-- Celowa kopia na czas migracji z plans/exec-plan2.md. Oryginał bez dwójki
+jest zamrożony do fazy 8, która usuwa tę kopię: nie przenoś do niego zmian. -->
 
 # Exec plan 2
 
@@ -58,14 +57,14 @@ rozjeździe wygrywa:
 - **Faza w worktree** (istnieje jej branch `<bieżący>-<slug fazy>`, jej
   worktree albo plik stanu z linią `worktree`):
   - faza `[x]` w planie w `HEAD`, brancha i worktree nie ma → gotowa,
-  - branch zmergowany do `HEAD` (`git branch --merged`), a branch lub worktree
-    został → `cleanup`,
+  - faza `[x]` w planie w `HEAD`, a branch lub worktree został → `cleanup`
+    (nie `git branch --merged`: obejmuje też branch bez własnych commitów),
   - `MERGE_HEAD` roota to czubek jej brancha → `merge`, a gdy stan ma linię
     `merge` → `merge-commit`,
   - branch ma commit ponad `git merge-base` z bieżącym branchem, a worktree
     jest czysty → `merge`,
-  - inaczej krok ze stanu, nie dalej niż `commit`; stan tylko z linią
-    `worktree` albo bez niej przy istniejącym worktree → `phase`.
+  - inaczej krok ze stanu, nie dalej niż `commit`; stan bez linii `worktree`
+    przy istniejącym worktree → `phase`.
 - **Faza w roocie:** `[x]` w planie w `HEAD` → gotowa. `[x]` tylko w drzewie
   roboczym → `finish` albo `commit` wg stanu. Inaczej `phase`.
 - **Etap końcowy:** wszystkie fazy gotowe → krok po ostatniej linii
@@ -93,10 +92,8 @@ Zatrzymaj się z powodem, gdy:
 - Fazy do wykonania to fazy `[ ]` i fazy wznawiane z kroku 2.
 - `Depends on` wyznacza fale: fala to fazy, których wszystkie zależności są
   `[x]` albo w falach wcześniejszych.
-- Sprawdź `Touches` faz jednej fali. Nakładają się: ta sama ścieżka, katalog
-  zawierający ścieżkę drugiej fazy, ten sam obszar. Faza bez pola `Touches`
-  nakłada się z każdą fazą fali. Plik planu w `Touches` nakłada się z każdą
-  fazą fali.
+- Sprawdź, czy `Touches` faz jednej fali się nakładają, wg reguły z sekcji o
+  `Depends on` i `Touches` w `~/.claude/skills/plan2/SKILL.md`.
 - Każde nakładanie to pytanie w kroku 5. Rekomendacja: kolejność po numerach,
   czyli faza o wyższym numerze czeka na niższą, jakby od niej zależała. Po
   odpowiedzi przelicz fale.
@@ -113,8 +110,8 @@ Zatrzymaj się z powodem, gdy:
 
 ## 5. Pytania
 
-- Przeczytaj cały plan, pliki z Repo context i kod, którego dotykają fazy do
-  wykonania.
+- Przeczytaj cały plan, a poza wznowieniem także pliki z Repo context i kod,
+  którego dotykają fazy do wykonania.
 - Zbierz każde pytanie, którego odpowiedź może zmienić implementację:
   niejasny zakres, wybór między podejściami, konwencja, ryzyko, Open questions
   planu. Nie pytaj o to, co plan lub repo już rozstrzyga. Przy wznowieniu

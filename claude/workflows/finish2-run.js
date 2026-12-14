@@ -1,5 +1,4 @@
-// Migration copy for plans/exec-plan2.md: the duplication with the original (same file without the 2) is intentional.
-// The original is frozen until phase 8 of that plan, so do not port changes to it; phase 8 removes this copy.
+// Intentional copy of finish-run.js for plans/exec-plan2.md; the original stays frozen until phase 8 removes this copy.
 export const meta = {
   name: 'finish2-run',
   description: 'Etapy skilli przeglądu z finish.json po kolei: równoległe analizy skilli etapu, scalenie i równoległe zastosowanie ✓ po rozłącznych plikach z weryfikacją i naprawą',
@@ -129,17 +128,16 @@ class Stop extends Error {
   }
 }
 
-// An agent's cwd resets between Bash calls, so a worktree run has to repeat the directory in every prompt.
 const IN_DIR = dir
   ? `Pracuj wyłącznie w katalogu ${dir} (worktree gita), nie w głównym katalogu repo. ` +
     `Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc każdą komendę uruchamiaj jako \`git -C "${dir}" …\` albo \`cd "${dir}" && komenda\`, ` +
     'a narzędziom plikowym podawaj ścieżki bezwzględne pod tym katalogiem. ' +
     'Ścieżki od korzenia repo i komendy z dalszej części zlecenia dotyczą tego katalogu. Ścieżki pod ~/.claude czytaj bez zmian.\n\n'
   : ''
-const runIn = (prompt, opts) => agent(IN_DIR + prompt, { ...opts, phase: where })
+const agentInDir = (prompt, opts) => agent(IN_DIR + prompt, { ...opts, phase: where })
 
 async function runAgent(step, label, prompt, opts) {
-  const result = await runIn(prompt, { ...opts, label })
+  const result = await agentInDir(prompt, { ...opts, label })
   if (!result) throw new Stop(step, [`brak wyniku: ${label}`])
   return result
 }
@@ -279,7 +277,7 @@ async function applyFindings(step, applyAgent, findings) {
 
   const results = await parallel(
     tasks.map((task, i) => () =>
-      runIn(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
+      agentInDir(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
         ...applyAgent,
         schema: PARALLEL_APPLY_RESULT,
         label: `${step} zastosowanie ${i + 1}`,
@@ -306,7 +304,7 @@ async function analyze(skill) {
 
   log(`${where}: ${step} → ${split.tasks.length} analizatorów`)
   const reports = await parallel(
-    split.tasks.map((task, i) => () => runIn(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
+    split.tasks.map((task, i) => () => agentInDir(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
   )
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
   return { skill, reports }

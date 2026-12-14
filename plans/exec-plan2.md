@@ -118,8 +118,8 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
   łącznie ze wspólnymi (rejestracje, konfiguracja, migracje). Fazy bez ścieżki
   zależności i z rozłącznym `Touches` mogą iść równolegle. Faza bez pola
   `Touches` (plan sprzed nowego `/plan`) nakłada się z każdą fazą swojej fali.
-  Launcher pokazuje harmonogram fal do potwierdzenia, a przy nakładającym się
-  `Touches` w jednej fali pyta, rekomendując kolejność po numerach.
+  Przy nakładającym się `Touches` w jednej fali launcher rekomenduje kolejność
+  po numerach.
 - **Kopie wszystkiego, co się zmienia, podmiana na końcu.** Odrzucono zmiany w
   miejscu, nawet zgodne wstecz: wpół zmieniony plik zepsułby działające runy.
   `code-review-run` się nie zmienia, bo etap końcowy idzie w roocie, więc

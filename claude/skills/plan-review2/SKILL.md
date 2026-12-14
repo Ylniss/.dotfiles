@@ -7,9 +7,8 @@ description: >
 argument-hint: "[plan]"
 ---
 
-<!-- Kopia na czas migracji z plans/exec-plan2.md. Duplikacja z oryginałem (ten
-sam skill bez dwójki w nazwie) jest celowa. Oryginał jest zamrożony do fazy 8
-tego planu: nie przenoś do niego zmian z tej kopii. Tę kopię usuwa faza 8. -->
+<!-- Celowa kopia na czas migracji z plans/exec-plan2.md. Oryginał bez dwójki
+jest zamrożony do fazy 8, która usuwa tę kopię: nie przenoś do niego zmian. -->
 
 # Plan review 2
 
@@ -78,9 +77,8 @@ Punkty wyjścia, nie zamknięty zbiór:
 - `Depends on` niezgodne z tym, jak kod naprawdę zależy: brak zależności od
   fazy, której kodu lub wyniku faza potrzebuje, albo zależność, której kod nie
   wymaga i która tylko wymusza kolejność
-- nakładające się `Touches` dwóch faz, z których żadna nie zależy od drugiej,
-  wprost ani przez inne fazy: /exec-plan2 wykonałby je jednocześnie na tych
-  samych plikach; faza bez `Touches` nakłada się z każdą
+- nakładające się `Touches` faz, które /exec-plan2 wykonałby jednocześnie, wg
+  reguły z sekcji o `Depends on` i `Touches` w `~/.claude/skills/plan2/SKILL.md`
 - Scope fazy, który zmieni coś spoza jej `Touches`
 - brak rollbacku, migracji lub ścieżki danych tam, gdzie zmiana ich wymaga
 - założenie nośne, którego plan nigdy nie wypowiada

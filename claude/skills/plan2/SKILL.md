@@ -7,9 +7,8 @@ description: >
 argument-hint: "<subject>"
 ---
 
-<!-- Kopia na czas migracji z plans/exec-plan2.md. Duplikacja z oryginałem (ten
-sam skill bez dwójki w nazwie) jest celowa. Oryginał jest zamrożony do fazy 8
-tego planu: nie przenoś do niego zmian z tej kopii. Tę kopię usuwa faza 8. -->
+<!-- Celowa kopia na czas migracji z plans/exec-plan2.md. Oryginał bez dwójki
+jest zamrożony do fazy 8, która usuwa tę kopię: nie przenoś do niego zmian. -->
 
 # Plan 2
 
@@ -114,10 +113,13 @@ odpowiadający nagłówek w **Phase detail**.
 - **Depends on** znaczy „potrzebuje kodu lub wyniku tej fazy”. Nie wpisuj fazy
   tylko dlatego, że ma niższy numer: zbędna zależność wymusza kolejność.
 - **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
-  ze wspólnymi: rejestracje, konfiguracja, migracje, sam plik planu.
+  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
+  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
+  Decisions log się nie liczą.
 - Dwie fazy mogą iść równolegle, gdy żadna nie zależy od drugiej, wprost ani
-  przez inne fazy, a ich `Touches` są rozłączne. Faza bez `Touches` nakłada
-  się z każdą.
+  przez inne fazy, a ich `Touches` się nie nakładają. Nakładają się: ta sama
+  ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam obszar. Faza bez
+  pola `Touches` albo z plikiem planu w `Touches` nakłada się z każdą.
 
 ### 4. Aktualizacja planu po fazie
 
