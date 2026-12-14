@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `0eb44be`_
+_Last updated: 2026-12-14 — commit `6bd3e9a`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -8,7 +8,7 @@ _Reviewed: 2026-12-14 — commit `45689c7`_
 - [x] 2. Orkiestracja: fale, worktree, merge, notatki, stan, wznawianie
 - [x] 3. Test T1: plik a i wspólny plik
 - [x] 4. Test T2: plik b i wspólny plik
-- [ ] 5. Test T3: plik c z treści T1 i T2
+- [x] 5. Test T3: plik c z treści T1 i T2
 - [ ] 6. Test T4: plik d z treści T1 i T2
 - [ ] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
 - [!] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
@@ -305,7 +305,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 2
 - **Touches:** `claude/exec-plan-test/b.md`
 
-### [ ] Phase 5: Test T3: plik c z treści T1 i T2
+### [x] Phase 5: Test T3: plik c z treści T1 i T2 — 531d00d
 - **Goal:** Sztuczna faza testu; sprawdza, że faza zależna widzi zmergowane
   fazy 3 i 4.
 - **Scope:** Utwórz `claude/exec-plan-test/c.md`: komentarz jak w fazie 3,
@@ -470,6 +470,12 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   interpunkcją, więc `b.md` zachowuje brzmienie fazy 4 — alternatywa:
   komentarz w brzmieniu fazy 4 albo ujednolicenie komentarza w `a.md`,
   `b.md` i `shared.md`.
+- 2026-12-14 — ⚠ komentarz w `c.md` to dosłownie pierwsza linia `shared.md`
+  (brzmienie fazy 3, które zostało po merge'u) — plan mówi „komentarz jak w
+  fazie 3”, a fazy 3 i 4 zapisały go różnymi słowami — alternatywa: brzmienie
+  fazy 4 albo własne.
+- 2026-12-14 — weryfikacja fazy 5 to porównanie `c.md` z `shared.md` i
+  `git status` — repo nie ma buildu ani testów.
 
 ## Open questions
 
