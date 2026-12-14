@@ -68,6 +68,47 @@ const COMMIT_RESULT = {
   properties: { committed: { type: 'boolean' }, sha: str, message: str },
   required: ['committed', 'sha', 'message'],
 }
+const REVIEW_RESULT = {
+  type: 'object',
+  properties: {
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          summary: str,
+          file: str,
+          line: { type: 'integer' },
+          failureScenario: { type: 'string', description: 'Konkretne wejście lub stan → zły wynik lub błąd' },
+        },
+        required: ['summary', 'file', 'line', 'failureScenario'],
+      },
+    },
+  },
+  required: ['findings'],
+}
+const APPLY_RESULT = {
+  type: 'object',
+  properties: {
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          summary: str,
+          file: str,
+          line: { type: 'integer' },
+          outcome: { type: 'string', enum: ['fixed', 'rejected'] },
+          reason: str,
+        },
+        required: ['summary', 'file', 'line', 'outcome', 'reason'],
+      },
+    },
+    decisions: DECISIONS,
+    testCommand: TEST_COMMAND,
+  },
+  required: ['findings', 'decisions', 'testCommand'],
+}
 const CHECK_RESULT = {
   type: 'object',
   properties: {
@@ -185,6 +226,11 @@ async function runVerified(where, step, { executor, checker, repairer, dir }, ta
   let repair = null
   for (let round = 1; ; round++) {
     const points = pointsFor(result)
+    if (!points.length) {
+      checklist.push({ where, step, round, gaps: [], warnings: [] })
+      return result
+    }
+
     const check = await runAgent(where, step, `weryfikacja ${step}`, dirPrompt + checkPrompt(points, repair), { ...checker, schema: CHECK_RESULT })
     checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
     if (!check.gaps.length && !check.blocked.length) return result
@@ -235,17 +281,11 @@ async function runPhase(where, n, resumed, worktree) {
   decisions.push(...result.decisions.map(d => ({ where, step: 'phase', ...d })))
 }
 
-// A sub-workflow loads at call time, so a mid-run edit can break it; a Stop keeps the run's result.
-async function runWorkflow(where, step, name, workflowArgs) {
-  try {
-    return await workflow(name, workflowArgs)
-  } catch (err) {
-    throw new Stop(where, step, [`błąd ${name}: ${err}`])
-  }
-}
-
 async function runFinish(where, config, scope, dir) {
-  const result = await runWorkflow(where, 'finish', 'finish-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where, dir })
+  // A sub-workflow loads at call time, so a mid-run edit can break it; a Stop keeps the run's result.
+  const result = await workflow('finish-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where, dir }).catch(err => {
+    throw new Stop(where, 'finish', [`błąd finish-run: ${err}`])
+  })
   checklist.push(...result.checklist)
   decisions.push(...result.decisions)
   skipped.push(...result.skipped)
@@ -253,13 +293,47 @@ async function runFinish(where, config, scope, dir) {
   if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
 }
 
+const REVIEW_PROMPT =
+  `Wywołaj skill code-review z argumentami "${reviewEffort}" (zakres: ${BASE_SCOPE.desc}, \`${BASE_SCOPE.diffCommand}\`). ` +
+  'Tylko raport — niczego nie naprawiaj i nie pytaj użytkownika. ' +
+  'Jeśli skill zwróci wynik bez listy znalezisk (np. komunikat o czekaniu na testy), nie wywołuj go ponownie — przejrzyj ten sam zakres sam. ' +
+  'Zwróć każde znalezisko z plikiem, linią i konkretnym scenariuszem błędu.'
+
+const applyPrompt = findings =>
+  `Poniżej znaleziska code-review dla zakresu "${BASE_SCOPE.desc}" (\`${BASE_SCOPE.diffCommand}\`). ` +
+  'Najpierw spróbuj obalić każde: sprawdź w kodzie, czy scenariusz naprawdę zachodzi, czy gałąź jest osiągalna i czy czegoś nie chroni kod wyżej lub niżej. ' +
+  'Obalone i takie, których realności nie jesteś pewien, odrzuć, resztę napraw. ' +
+  'Nie uruchamiaj build ani testów, nawet jeśli reguły lub skill tak każą — zrobi to weryfikator. W testCommand podaj tylko komendę. Nie pytaj użytkownika. ' +
+  'W findings podaj każde znalezisko: fixed, gdy naprawione, rejected z powodem, gdy nie.\n\n' +
+  JSON.stringify(findings)
+
 async function runCodeReview(where) {
-  const result = await runWorkflow(where, 'code-review', 'code-review-run', { scope: BASE_SCOPE, reviewAgent: REVIEW_AGENT, where })
-  checklist.push(...result.checklist)
-  decisions.push(...result.decisions)
-  rejected.push(...result.rejected)
-  repairs.push(...result.repairs)
-  if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
+  const step = 'code-review'
+  const review = await runAgent(where, step, `przegląd ${step}`, REVIEW_PROMPT, { ...REVIEW_AGENT, schema: REVIEW_RESULT })
+  log(`${where}: ${step} → ${review.findings.length} znalezisk`)
+  if (!review.findings.length) {
+    checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
+    return
+  }
+
+  const result = await runVerified(
+    where,
+    step,
+    { executor: REVIEW_AGENT, checker: LIGHT_AGENT, repairer: REVIEW_AGENT },
+    applyPrompt(review.findings),
+    APPLY_RESULT,
+    r => {
+      const fixed = r.findings.filter(f => f.outcome === 'fixed')
+      if (!fixed.length) return []
+
+      return [
+        `Każde znalezisko fixed jest naprawione w \`${BASE_SCOPE.diffCommand}\` w podanym pliku blisko podanej linii: ${JSON.stringify(fixed)}`,
+        testsCheck(r),
+      ]
+    },
+  )
+  decisions.push(...result.decisions.map(d => ({ where, step, ...d })))
+  rejected.push(...result.findings.filter(f => f.outcome === 'rejected').map(f => ({ where, ...f })))
 }
 
 const TICKET_PREFIX =
