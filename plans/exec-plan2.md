@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `a5e931a`_
+_Last updated: 2026-12-14 — commit `7a7fb12`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -158,6 +158,14 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
   opisane w notatce i wprowadzane przez agenta mergującego: nowy mechanizm dla
   rzadkiego przypadku. Odrzucono brak obsługi: faza po cichu pominęłaby edycję
   planu albo stanęła.
+- **Poprawka promptu o Dockerze także w `code-review-run`, w fazie 8.** Run 2
+  pokazał, że weryfikator przy pustej komendzie testów uznaje budowanie obrazu
+  z `Dockerfile` za build, a agent naprawczy włącza wtedy Docker Desktop.
+  Kopie dostały w trakcie runu 2 zdanie w `testsCheck`, że budowanie obrazu
+  kontenera lub paczki się nie liczy, i faza 8 przenosi je do `exec-plan-run`
+  i `finish-run`. To samo zdanie faza 8 dopisuje do `code-review-run`, który
+  bez tego zostałby jedynym workflowem ze starym promptem. Odrzucono
+  zostawienie `code-review-run` bez zmian: decyzja użytkownika.
 
 ## Repo context a fresh Claude needs
 
@@ -351,11 +359,13 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
   miejsce oryginału (nadpisując go), przywróć nazwy bez dwójki we
   frontmatterze, opisach, `meta` workflowów i wszystkich wzajemnych
   odwołaniach, usuń komentarze migracyjne, usuń katalogi i pliki kopii. Nie
-  zmieniaj zachowania. Plik tego planu zachowuje nazwę.
+  zmieniaj zachowania. Plik tego planu zachowuje nazwę. W `testsCheck`
+  `code-review-run.js` dopisz zdanie o budowaniu obrazu kontenera lub paczki,
+  takie jak w `testsCheck` kopii.
 - **Done when:** grep po `claude/` nie znajduje `exec-plan2`, `phase2`,
   `plan2`, `plan-review2` ani `finish2-run`; kopie nie istnieją; sześć plików
   pod starymi nazwami ma treść kopii z poprawionymi nazwami, a
-  `code-review-run.js` jest niezmieniony.
+  `code-review-run.js` różni się od wersji sprzed fazy tylko tym zdaniem.
 - **Risk:** medium. Run, który to robi, po tej fazie woła `finish-run` już w
   nowej treści; działa to tylko przy zgodności wstecz z fazy 1.
 - **Depends on:** phase 7
