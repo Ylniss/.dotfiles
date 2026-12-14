@@ -81,7 +81,7 @@ Punkty wyjścia, nie zamknięty zbiór:
   reguły z tej samej sekcji
 - łańcuch poprzedników, który inny podział faz skróciłby wg reguł 7 i 8
   podziału na fazy ze skilla plan
-- Scope fazy, który zmieni coś spoza jej `Touches`
+- Scope fazy, który zmieni coś spoza jej `Touches` i `Shared`
 - brak rollbacku, migracji lub ścieżki danych tam, gdzie zmiana ich wymaga
 - założenie nośne, którego plan nigdy nie wypowiada
 - praca, którą plan implikuje, ale nie przypisuje żadnej fazie

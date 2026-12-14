@@ -53,18 +53,23 @@ Pętla: użytkownik odpowiada → wchłoń → pokaż, co nadal nierozstrzygnię
 dalej. Trzymaj strukturę planu na widoku (temat, cel, ograniczenia, fazy i ich
 **Order**), żeby użytkownik widział, jak nabiera kształtu.
 
-Gdy nic nie zostało, sprawdź kolejność wobec kodu, wg sekcji Order i Touches:
+Gdy nic nie zostało, ułóż kolejność wobec kodu, wg sekcji Order i Touches.
+Zacznij od wszystkich faz w jednej fali i dodawaj tylko krawędzie, które coś
+wymusza. Łańcuch to wynik, który trzeba uzasadnić, a nie bezpieczny domysł:
 
-- `Touches` każdej fazy ustal z kodu, który faza zmieni, łącznie ze wspólnymi
-  miejscami, które musi dopisać: rejestracje, konfiguracja, wspólne typy,
-  migracje.
-- Przy każdym poprzedniku potwierdź, że faza potrzebuje jego kodu lub wyniku.
-  Zbędnego usuń.
-- W każdej fali sprawdź nakładanie `Touches`. Usuń je podziałem na fazy wg
-  reguły 8, a gdy się nie da, dopisz poprzednika z nawiasem.
+- `Touches` i `Shared` każdej fazy ustal z kodu, który faza zmieni. Nie
+  wpisuj pliku, którego faza może nie ruszyć.
+- Poprzednikiem jest tylko faza, której kodu lub wyniku ta faza potrzebuje.
+  Numer, ryzyko i „na wszelki wypadek” nim nie są.
+- Nakładanie `Touches` w fali usuń, zanim dopiszesz poprzednika z nawiasem.
+  Po kolei: sprawdź, czy to nie miejsce wspólne (`Shared`), wydziel wspólną
+  zmianę wg reguły 8, przytnij albo przestaw fazę wg reguły 7.
+- Sprawdź, jak repo scalało takie pliki wcześniej: decyzje o falach w innych
+  planach w `plans/` są precedensem.
 
-Pokaż wynikowe **Order**, zatrzymaj się i powiedz dosłownie: **"Plan is ready
-to save."** Czekaj na jawne zatwierdzenie przed zapisem pliku.
+Pokaż wynikowe **Order** i przy każdej krawędzi powiedz, co ją wymusza.
+Zatrzymaj się i powiedz dosłownie: **"Plan is ready to save."** Czekaj na
+jawne zatwierdzenie przed zapisem pliku.
 
 ### 3. Zapisz
 
@@ -105,7 +110,8 @@ Quirks, conventions, file paths, prior incidents, anything not derivable from a 
 - **Scope:** ...
 - **Done when:** ... (mergeable check — repo is not broken at end of phase)
 - **Risk:** low | medium | high
-- **Touches:** files, directories and areas this phase changes
+- **Touches:** files, directories and areas whose logic this phase changes
+- **Shared:** shared places where this phase only adds its own part, each with how to merge it (omit if none)
 
 (repeat per phase; single phase is fine if the work is small)
 
@@ -159,15 +165,24 @@ jednocześnie:
   kolejność.
 - **Poprzednik z nawiasem** wymusza kolejność tylko dlatego, że `Touches` obu
   faz się nakładają, a nawias nazywa wspólny obszar.
-- **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
-  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
-  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
-  Decisions log się nie liczą.
+- **Touches** wymienia pliki, katalogi i obszary, których logikę faza zmienia.
+  Plik planu wpisz tylko wtedy, gdy Scope fazy edytuje jego treść; własny
+  znacznik fazy i wpisy w Decisions log się nie liczą.
+- **Shared** wymienia miejsca wspólne: pliki, w których faza zmienia tylko
+  własny, oddzielny kawałek, więc zmiany kilku faz łączy merge albo ponowne
+  wygenerowanie. To rejestracje i listy (własny wpis), konfiguracja (własny
+  klucz, także w tym samym wierszu), dokumenty (własne zdania), niezależne
+  wstawki w jednej funkcji oraz pliki generowane: snapshoty, wzorce, lockfile.
+  Przy każdym podaj w nawiasie, jak je scalić, a przy generowanym komendę na
+  zmergowanym drzewie i sprawdzenie wyniku: agent mergujący /exec-plan czyta
+  to z planu. Plik generowany, którego wyniku po scaleniu nie da się
+  sprawdzić, wpisz w `Touches`.
 - Dwie fazy mogą iść równolegle, gdy żadna nie jest poprzednikiem drugiej,
   wprost ani przez inne fazy, a ich `Touches` się nie nakładają. Nakładają
   się: ta sama ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam
-  obszar. Faza bez pola `Touches` albo z plikiem planu w `Touches` nakłada się
-  z każdą.
+  obszar, a także miejsce z `Touches` jednej fazy i `Shared` drugiej. Dwa
+  wpisy `Shared` się nie nakładają. Faza bez pola `Touches` albo z plikiem
+  planu w `Touches` nakłada się z każdą.
 
 ## Reguły podziału na fazy
 
@@ -190,8 +205,10 @@ jednocześnie:
 7. **Krótka ścieżka krytyczna.** Najdłuższy łańcuch poprzedników wyznacza, ile
    fal potrwa wykonanie: graf szeroki bije długi łańcuch. Gdy faza potrzebuje
    tylko części innej fazy, wydziel tę część do wcześniejszej fazy, zamiast
-   czekać na całość.
-8. **Wspólne miejsca osobno.** Gdy kilka faz zmieniłoby to samo miejsce
-   (rejestrację, konfigurację, wspólne typy), wydziel tę zmianę do małej
-   wcześniejszej fazy, od której wszystkie zależą. Gdy każda faza musi tam
-   dopisać coś własnego, zostaw nakładanie jako poprzednika z nawiasem.
+   czekać na całość. Gdy faza czeka tylko na nowy mechanizm innej fazy,
+   zrób ją na tym, co już jest, a mechanizm podepnij w tamtej fazie.
+8. **Wspólne miejsca osobno.** Gdy kilka faz zmieniłoby tę samą rzecz w
+   jednym miejscu (wspólny typ, wspólną funkcję), wydziel tę zmianę do małej
+   wcześniejszej fazy, od której wszystkie zależą. Gdy każda faza dopisuje
+   tam tylko coś własnego, to miejsce wspólne: wpisz je w `Shared`, a nie w
+   poprzedników.

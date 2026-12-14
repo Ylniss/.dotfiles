@@ -3,7 +3,7 @@ export const meta = {
   description: 'Etapy skilli przeglądu z finish.json po kolei: równoległe analizy skilli etapu, scalenie i równoległe zastosowanie ✓ po rozłącznych plikach z weryfikacją i naprawą',
 }
 
-const { finish, scope, reviewAgent, where, dir, fullTests = true } = args
+const { finish, scope, reviewAgent, where, fullTests = true } = args
 const MAX_REPAIRS = 3
 const FINDINGS_PER_APPLIER = 6
 
@@ -78,7 +78,7 @@ const SPLIT_RESULT = {
   properties: {
     tasks: {
       type: 'array',
-      minItems: 2,
+      minItems: 1,
       items: {
         type: 'object',
         properties: { focus: str, files: { type: 'array', items: str } },
@@ -127,16 +127,10 @@ class Stop extends Error {
   }
 }
 
-const IN_DIR = dir
-  ? `Pracuj wyłącznie w katalogu ${dir} (worktree gita), nie w głównym katalogu repo. ` +
-    `Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc każdą komendę uruchamiaj jako \`git -C "${dir}" …\` albo \`cd "${dir}" && komenda\`, ` +
-    'a narzędziom plikowym podawaj ścieżki bezwzględne pod tym katalogiem. ' +
-    'Ścieżki od korzenia repo i komendy z dalszej części zlecenia dotyczą tego katalogu. Ścieżki pod ~/.claude czytaj bez zmian.\n\n'
-  : ''
-const agentInDir = (prompt, opts) => agent(IN_DIR + prompt, { ...opts, phase: where })
+const runInPhase = (prompt, opts) => agent(prompt, { ...opts, phase: where })
 
 async function runAgent(step, label, prompt, opts) {
-  const result = await agentInDir(prompt, { ...opts, label })
+  const result = await runInPhase(prompt, { ...opts, label })
   if (!result) throw new Stop(step, [`brak wyniku: ${label}`])
   return result
 }
@@ -212,11 +206,14 @@ const scopeFiles = scope.filesCommand
   ? `całe pliki z \`${scope.filesCommand}\``
   : `pliki z \`${scope.diffCommand} --name-only\` i \`git ls-files --others --exclude-standard\``
 
-const splitPrompt = skill =>
-  `Zaplanuj podział analizy skilla /${skill} na co najmniej 2 zadania dla równoległych analizatorów. ` +
+const splitPrompt = (skill, splitByCategory) =>
+  `Zaplanuj podział analizy skilla /${skill} na zadania dla równoległych analizatorów. ` +
   `Przeczytaj ~/.claude/skills/${skill}/SKILL.md i zakres "${scope.desc}" (${scopeFiles}). ` +
-  'Dziel po plikach, po kategoriach skilla albo po obu, tak by zadania się nie dublowały, a razem pokrywały cały zakres ' +
-  'i wszystkie kategorie skilla. Niczego nie analizuj i nie zmieniaj.'
+  'Zakres tak mały, że jeden analizator obejmie go dokładnie, to jedno zadanie. Inaczej co najmniej 2: ' +
+  (splitByCategory
+    ? 'dziel tylko po kategoriach skilla, a każde zadanie dostaje wszystkie pliki zakresu, bo skill szuka problemów między plikami. '
+    : 'dziel po plikach, po kategoriach skilla albo po obu. ') +
+  'Zadania nie mogą się dublować, a razem mają pokryć cały zakres i wszystkie kategorie skilla. Niczego nie analizuj i nie zmieniaj.'
 
 const analyzePrompt = (skill, task) =>
   `Uruchom analizę skilla /${skill} dla zakresu "${scope.desc}", ograniczoną do kąta: ${task.focus}\n` +
@@ -244,13 +241,7 @@ const applyPrompt = (findings, files) =>
   findings.map((f, i) => `=== ${i + 1} · /${f.skill} ===\n${f.text}`).join('\n\n')
 
 // Lowercasing may wrongly join two files; that only costs parallelism.
-const normalizePath = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
-// Worktree agents give file tools absolute paths, so findings may name one file both ways.
-const dirPrefix = dir && `${normalizePath(dir)}/`
-const fileKey = path => {
-  const key = normalizePath(path)
-  return dirPrefix && key.startsWith(dirPrefix) ? key.slice(dirPrefix.length) : key
-}
+const fileKey = path => path.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
 
 // Parallel appliers must not edit the same file, so findings sharing a file stay in one task.
 function splitByFiles(findings) {
@@ -280,7 +271,7 @@ async function applyFindings(step, applyAgent, findings) {
 
   const results = await parallel(
     tasks.map((task, i) => () =>
-      agentInDir(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
+      runInPhase(applyPrompt(task, [...new Set(task.flatMap(f => f.files))]), {
         ...applyAgent,
         schema: parallelApplyResult(task.length),
         label: `${step} zastosowanie ${i + 1}`,
@@ -301,22 +292,22 @@ async function applyFindings(step, applyAgent, findings) {
 }
 
 // Workflow agents cannot spawn subagents, so the script fans each skill's analysis out itself.
-async function analyze(skill) {
+async function analyze(skill, splitByCategory) {
   const step = `/${skill}`
-  const split = await runAgent(step, `${step} podział`, splitPrompt(skill), { ...SPLIT_AGENT, schema: SPLIT_RESULT })
+  const split = await runAgent(step, `${step} podział`, splitPrompt(skill, splitByCategory), { ...SPLIT_AGENT, schema: SPLIT_RESULT })
 
   log(`${where}: ${step} → ${split.tasks.length} analizatorów`)
   const reports = await parallel(
-    split.tasks.map((task, i) => () => agentInDir(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
+    split.tasks.map((task, i) => () => runInPhase(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
   )
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
   return { skill, reports }
 }
 
-async function runStage({ skills, applyModel }) {
+async function runStage({ skills, applyModel, splitByCategory }) {
   const step = skills.map(s => `/${s}`).join(' + ')
   // parallel() would turn a Stop into null and lose its gaps
-  const settled = await Promise.allSettled(skills.map(analyze))
+  const settled = await Promise.allSettled(skills.map(skill => analyze(skill, splitByCategory)))
   const failed = settled.find(s => s.status === 'rejected')
   if (failed) throw failed.reason
 

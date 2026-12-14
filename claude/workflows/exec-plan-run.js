@@ -1,9 +1,9 @@
 export const meta = {
   name: 'exec-plan-run',
-  description: 'Fazy planu falami: phase → finish etapów eachPhase → commit z weryfikacją i naprawą każdego kroku, fazy równoległe we własnych worktree z merge do bieżącego brancha, potem finish, code-review, pełne testy i commit względem bazy',
+  description: 'Fazy planu falami: phase → commit z weryfikacją i naprawą każdego kroku, fazy równoległe we własnych worktree z merge do bieżącego brancha, potem względem bazy finish z commitem, code-review, pełne testy i commit',
 }
 
-const { plan, planTracked, root, branch, runDir, waves, multiPhase, finalFrom, phaseModel, phaseEffort, reviewModel, reviewEffort, base, finish } = args
+const { plan, planTracked, root, branch, runDir, waves, finalFrom, phaseModel, phaseEffort, reviewModel, reviewEffort, base, finish } = args
 let verifiedHead = args.head
 const notes = new Set(args.notes)
 const MAX_REPAIRS = 3
@@ -140,10 +140,6 @@ const BASE_SCOPE = {
   diffCommand: `git diff $(git merge-base ${base} HEAD)`,
   desc: `zmiany od merge-base z ${base}, łącznie z niezacommitowanymi`,
 }
-
-const PHASE_FINISH = { ...finish, stages: finish.stages.filter(s => s.eachPhase) }
-// A single phase already went through its eachPhase stages on the same changes.
-const FINAL_FINISH = multiPhase ? finish : { ...finish, stages: finish.stages.filter(s => !s.eachPhase) }
 
 const checklist = []
 const decisions = []
@@ -288,8 +284,8 @@ async function runChild(where, step, name, childArgs) {
   if (result.stop) throw new Stop(result.stop.where, result.stop.step, result.stop.gaps)
 }
 
-const runFinish = (where, config, scope, dir) =>
-  runChild(where, 'finish', 'finish-run', { finish: config, scope, reviewAgent: REVIEW_AGENT, where, dir, fullTests: false })
+const runFinish = where =>
+  runChild(where, 'finish', 'finish-run', { finish, scope: BASE_SCOPE, reviewAgent: REVIEW_AGENT, where, fullTests: false })
 
 const REVIEW_PROMPT =
   `Wywołaj skill code-review z argumentami "${reviewEffort}" (zakres: ${BASE_SCOPE.desc}, \`${BASE_SCOPE.diffCommand}\`). ` +
@@ -341,10 +337,10 @@ const SEPARATE_CALLS =
 const NO_COMMIT_TESTS =
   'Nie uruchamiaj build ani testów, nawet jeśli reguły projektu każą przed commitem: pełny zestaw przechodzi raz, na końcu runu. '
 
-async function runCommit(where, { head, dir, withPlan }) {
+async function runCommit(where, { step = 'commit', head, dir, withPlan }) {
   const result = await runVerified(
     where,
-    'commit',
+    step,
     { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT, dir },
     consent('ten commit') +
       'Zacommituj wszystkie zmiany: `git add -A`, potem `git commit` z jedną krótką linią opisującą, co zmieniono w kodzie. ' +
@@ -466,9 +462,9 @@ async function recordStep(where, stateName, step) {
   if (!written) log(`${where}: nie zapisano kroku ${step} w ${file}`)
 }
 
-const ROOT_STEPS = ['phase', 'finish', 'commit']
-const WORKTREE_STEPS = ['create-worktree', 'phase', 'finish', 'commit', 'merge', 'merge-commit', 'cleanup']
-const FINAL_STEPS = ['finish', 'code-review', 'tests', 'commit']
+const ROOT_STEPS = ['phase', 'commit']
+const WORKTREE_STEPS = ['create-worktree', 'phase', 'commit', 'merge', 'merge-commit', 'cleanup']
+const FINAL_STEPS = ['finish', 'finish-commit', 'code-review', 'tests', 'commit']
 
 // Only the first step of a resumed run may have been cut off midway.
 async function runSteps(where, stateName, order, from, steps) {
@@ -498,7 +494,6 @@ async function runRootPhase({ n, name, from }) {
   log(`Faza ${n}: ${name}${from ? ` (od ${from})` : ''}`)
   await runSteps(where, `phase-${n}`, ROOT_STEPS, from, {
     phase: resumed => runPhase(where, n, resumed),
-    finish: () => runFinish(where, PHASE_FINISH, PHASE_SCOPE),
     commit: async () => {
       verifiedHead = await runCommit(where, { head: verifiedHead, withPlan: planTracked })
     },
@@ -521,7 +516,6 @@ function worktreePhase({ n, name, phaseBranch, dir, from, tip, merging }, wave) 
     work: () =>
       run({
         phase: resumed => runPhase(where, n, resumed, { dir, note }),
-        finish: () => runFinish(where, PHASE_FINISH, PHASE_SCOPE, dir),
         commit: async () => {
           tip = await runCommit(where, { head: tip, dir, withPlan: false })
         },
@@ -569,7 +563,11 @@ async function runFinal() {
   const where = `Końcowy (${base})`
   phase(where)
   await runSteps(where, 'final', FINAL_STEPS, finalFrom, {
-    finish: () => runFinish(where, FINAL_FINISH, BASE_SCOPE),
+    finish: () => runFinish(where),
+    // Shape can restructure the whole branch, so its refactor gets its own commit apart from the review fixes.
+    'finish-commit': async () => {
+      verifiedHead = await runCommit(where, { step: 'finish-commit', head: verifiedHead, withPlan: false })
+    },
     'code-review': () => runCodeReview(where),
     tests: () => runChild(where, 'tests', 'tests-run', { scope: BASE_SCOPE, repairAgent: PHASE_AGENT, where }),
     commit: async () => {

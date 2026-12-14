@@ -1,6 +1,6 @@
 {
   "stages": [
-    { "skills": ["shape"], "eachPhase": true },
+    { "skills": ["shape"], "splitByCategory": true },
     { "skills": ["polish", "clarify"], "applyModel": "sonnet" }
   ],
   "rules": "Zastosuj wszystkie wyniki ✓, a ✗ pomiń."

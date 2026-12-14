@@ -2,8 +2,8 @@
 name: exec-plan
 description: >
   Wykonuje cały plan z plans/[slug].md bez nadzoru: pytania na starcie, potem
-  workflow phase → finish etapów eachPhase → commit dla każdej fazy, a na
-  końcu finish, code-review, pełne testy i commit względem bazy.
+  workflow phase → commit dla każdej fazy, a na
+  końcu względem bazy finish z commitem, code-review, pełne testy i commit.
 argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <plan> [baza]"
 disable-model-invocation: true
 ---
@@ -51,11 +51,10 @@ poprzedni run stanął lub został przerwany i ten run go wznawia. Wyjątek:
 przerwano go przed usunięciem katalogu: usuń katalog. Brak katalogu → świeży
 run: pomiń resztę tego kroku.
 
-Kroki fazy w roocie: `phase`, `finish`, `commit`. Kroki fazy w worktree:
-`create-worktree`, `phase`, `finish`, `commit`, `merge`, `merge-commit`,
-`cleanup`.
-Kroki etapu końcowego: `finish`, `code-review`, `tests` (pełny zestaw testów),
-`commit`. Krok startowy to
+Kroki fazy w roocie: `phase`, `commit`. Kroki fazy w worktree:
+`create-worktree`, `phase`, `commit`, `merge`, `merge-commit`, `cleanup`.
+Kroki etapu końcowego: `finish`, `finish-commit`, `code-review`, `tests`
+(pełny zestaw testów), `commit`. Krok startowy to
 następny po ostatniej linii pliku stanu, a potem poprawka wg gita, który przy
 rozjeździe wygrywa:
 
@@ -180,7 +179,6 @@ branche, worktree, merge i usuwanie zmergowanych branchy.
     czubek to `MERGE_HEAD` roota, dostaje też `merging: true`,
   - `notes` — bezwzględne ścieżki notatek `phase-<N>.md`, które już leżą w
     katalogu runu; pusta lista przy świeżym runie,
-  - `multiPhase` — czy plan ma więcej niż jedną fazę,
   - `finalFrom` — krok startowy wznawianego etapu końcowego; pomiń bez
     takiego wznowienia,
   - `head` — sha HEAD roota po kroku 6,
@@ -206,8 +204,6 @@ Z wyniku workflowu:
 - **Notatki** (`notes`): przeczytaj pliki i podaj dla każdej fazy, co założyła
   o pracy innych faz i czego jej brakowało. Pomiń, gdy brak.
 - **Checklista:** każda faza i krok ze statusem i liczbą rund weryfikacji.
-  Przy planie z jedną fazą zaznacz, że końcowy finish pominął etapy
-  `eachPhase`.
 - **Naprawy** (`repairs`): gdzie, krok, runda, przyczyna, co zmieniono,
   fałszywe alarmy i czego nie naprawiono — D1, D2... Pomiń, gdy brak.
 - **Ostrzeżenia** (`warnings` z `checklist`): czego weryfikator nie mógł
