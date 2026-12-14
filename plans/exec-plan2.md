@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `3a947b7`_
+_Last updated: 2026-12-14 — commit `a5e931a`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -10,8 +10,8 @@ _Reviewed: 2026-12-14 — commit `45689c7`_
 - [x] 4. Test T2: plik b i wspólny plik
 - [x] 5. Test T3: plik c z treści T1 i T2
 - [x] 6. Test T4: plik d z treści T1 i T2
-- [ ] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
-- [!] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
+- [x] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
+- [ ] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 
 ## Goal
 
@@ -326,7 +326,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 3, phase 4
 - **Touches:** `claude/exec-plan-test/d.md`
 
-### [ ] Phase 7: Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
+### [x] Phase 7: Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
 - **Goal:** Potwierdzić wynik testu, usunąć sztuczne pliki i oddać plan
   staremu exec-plan.
 - **Scope:**
@@ -345,7 +345,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 5, phase 6
 - **Touches:** `claude/exec-plan-test/`, `plans/exec-plan2.md`
 
-### [!] Phase 8: Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
+### [ ] Phase 8: Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 - **Goal:** W repo zostają tylko nowe wersje pod starymi nazwami.
 - **Scope:** Wykonuje stary `/exec-plan` (run 3). Każdą kopię przenieś na
   miejsce oryginału (nadpisując go), przywróć nazwy bez dwójki we
@@ -483,6 +483,16 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   testowych.
 - 2026-12-14 — weryfikacja fazy 6 to odczyt `d.md` i `git status` — repo nie
   ma buildu ani testów.
+- 2026-12-14 — test exec-plan2 potwierdzony, wszystkie punkty fazy 7
+  spełnione: `shared.md`, `c.md` i `d.md` miały oczekiwaną treść; historia ma
+  merge commity faz 3–6 (`0eb44be`, `6bd3e9a`, `3a947b7`, `a5e931a`);
+  `git worktree list` pokazuje tylko root; nie ma branchy faz testu; fazy 3–6
+  mają `[x]` z sha; każda decyzja ⚠ z notatek faz 3–6 ma wpis w tym logu;
+  katalog runu ma notatki i pliki stanu faz 3–6 z kompletem siedmiu kroków.
+- 2026-12-14 — usunięto `claude/exec-plan-test/`, faza 8 zmieniona z `[!]` na
+  `[ ]` — test przeszedł, fazę 8 wykonuje stary `/exec-plan` w runie 3.
+- 2026-12-14 — weryfikacja fazy 7 to brak katalogu testowego, znacznik fazy 8
+  i `git status` — repo nie ma buildu ani testów.
 
 ## Open questions
 
