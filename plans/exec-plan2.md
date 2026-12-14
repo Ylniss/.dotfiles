@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `7a7fb12`_
+_Last updated: 2026-12-14 — commit `4d8b5e7`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -11,7 +11,7 @@ _Reviewed: 2026-12-14 — commit `45689c7`_
 - [x] 5. Test T3: plik c z treści T1 i T2
 - [x] 6. Test T4: plik d z treści T1 i T2
 - [x] 7. Test T5: sprawdzenie, sprzątanie, odblokowanie fazy 8
-- [ ] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
+- [x] 8. Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 
 ## Goal
 
@@ -353,7 +353,7 @@ nazwami (`exec-plan`, `phase`, `plan`, `plan-review`, `exec-plan-run`,
 - **Depends on:** phase 5, phase 6
 - **Touches:** `claude/exec-plan-test/`, `plans/exec-plan2.md`
 
-### [ ] Phase 8: Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
+### [x] Phase 8: Podmiana: nowe pliki pod starymi nazwami, usunięcie kopii
 - **Goal:** W repo zostają tylko nowe wersje pod starymi nazwami.
 - **Scope:** Wykonuje stary `/exec-plan` (run 3). Każdą kopię przenieś na
   miejsce oryginału (nadpisując go), przywróć nazwy bez dwójki we
@@ -503,6 +503,14 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   `[ ]` — test przeszedł, fazę 8 wykonuje stary `/exec-plan` w runie 3.
 - 2026-12-14 — weryfikacja fazy 7 to brak katalogu testowego, znacznik fazy 8
   i `git status` — repo nie ma buildu ani testów.
+- 2026-12-14 — nagłówki H1 czterech skilli wróciły do brzmienia bez dwójki
+  (`# Exec plan`, `# Phase`, `# Plan`, `# Plan review`) — Scope fazy 8
+  wymienia frontmatter, opisy, `meta` i odwołania, ale dwójka w nagłówku też
+  była nazwą kopii, a oryginały miały te nagłówki.
+- 2026-12-14 — weryfikacja fazy 8 to grep nazw kopii po `claude/`, diff
+  każdego z sześciu plików wobec jego kopii z `HEAD` (różnią się tylko
+  nazwami, nagłówkiem i komentarzem migracyjnym) i diff `code-review-run.js`
+  (tylko zdanie w `testsCheck`) — repo nie ma buildu ani testów.
 
 ## Open questions
 

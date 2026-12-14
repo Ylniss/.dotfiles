@@ -48,7 +48,8 @@ grepuj — pamięć nie jest dowodem.
 
 Co najmniej:
 
-- ścieżki plików i katalogów
+- ścieżki plików i katalogów, także w polach `Touches` faz: czy istnieją
+  (albo faza je tworzy)
 - nazwy symboli — funkcje, typy, komendy, klucze konfiguracji, zmienne
   środowiskowe
 - liczby i ilości — "12 miejsc wywołania", "trzy miejsca", "używane tylko tu"
@@ -70,7 +71,12 @@ Punkty wyjścia, nie zamknięty zbiór:
 
 - faza bez "Done when" lub z takim, którego nie da się sprawdzić
 - faza, która sama zostawia repo zepsute
-- kolejność `Depends on` niezgodna z tym, jak kod naprawdę zależy
+- `Depends on` niezgodne z tym, jak kod naprawdę zależy: brak zależności od
+  fazy, której kodu lub wyniku faza potrzebuje, albo zależność, której kod nie
+  wymaga i która tylko wymusza kolejność
+- nakładające się `Touches` faz, które /exec-plan wykonałby jednocześnie, wg
+  reguły z sekcji o `Depends on` i `Touches` w `~/.claude/skills/plan/SKILL.md`
+- Scope fazy, który zmieni coś spoza jej `Touches`
 - brak rollbacku, migracji lub ścieżki danych tam, gdzie zmiana ich wymaga
 - założenie nośne, którego plan nigdy nie wypowiada
 - praca, którą plan implikuje, ale nie przypisuje żadnej fazie
@@ -100,8 +106,7 @@ to, co zapisany plan czyni widocznym.
   masz rekomendacji, bo wybór zależy od zamiaru użytkownika, którego plan nie
   wypowiada, albo od założenia, którego nie dało się zweryfikować.
 - Wynik z opcjami nazywa w polu `fix` opcję, którą wprowadzasz, i odrzucane.
-  Alternatywa, której nie rekomendujesz, to też `✓`: trafia do **Key
-  decisions** jako odrzucona opcja z powodem.
+  Alternatywa, której nie rekomendujesz, to też `✓` (zapis wg kroku 8).
 - Czysty gust i powtórka wyboru, który plan już uzasadnia, nie trafiają do
   raportu.
 - Jeśli nie ma nic wartego zmiany, powiedz to, ostempluj przegląd (krok 9) i

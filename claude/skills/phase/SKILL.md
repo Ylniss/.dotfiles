@@ -3,14 +3,15 @@ name: phase
 description: >
   Wykonuje jedną fazę zapisanego planu z plans/<slug>.md, od bramki zarysu
   do bramki przeglądu. Użyj, gdy użytkownik wywołuje "/phase [plan] [N] [auto]".
-argument-hint: "[plan] [N] [auto]"
+argument-hint: "[plan] [N] [auto] [worktree <katalog> <notatka>]"
 ---
 
 # Phase
 
 Wykonaj jedną fazę planu ze skilla plan. Dwie bramki: zarys przed kodem,
 przegląd po weryfikacji. Argument `auto` wyłącza bramki i pytania — patrz
-sekcja Tryb auto.
+sekcja Tryb auto. Argument `worktree` każe pracować we wskazanym katalogu i
+nie zapisywać planu — patrz sekcja Tryb worktree.
 
 ## Twarde reguły
 
@@ -21,7 +22,8 @@ sekcja Tryb auto.
    Żadnej zmiany z listy wyników przed zatwierdzeniem na bramce przeglądu.
 3. **Plik planu jest kanoniczny.** Każdą zmianę stanu (faza done/blocked,
    podjęte decyzje) zapisuj do pliku planu wg reguł aktualizacji ze skilla plan.
-   Plik i rzeczywistość nigdy nie mogą się rozjechać.
+   Plik i rzeczywistość nigdy nie mogą się rozjechać. W trybie worktree plan
+   zapisuje wywołujący.
 4. **Zielona bramka.** Czysty build i pełny zestaw testów przechodzi przed
    bramką przeglądu. Nigdy nie zgłaszaj fazy jako gotowej na czerwono.
 5. **Nigdy nie commituj.** Ten skill nie robi `git commit` i nie pyta o commit.
@@ -75,11 +77,9 @@ kodu. Poproś o zgodę — zatwierdza ona kod tylko dla zakresu tej fazy.
 
 Wczytaj `~/.claude/skills/clarify/SKILL.md`, `~/.claude/skills/polish/SKILL.md`
 i ich plik wspólny `~/.claude/skills/_shared/report.md`. Zastosuj kryteria
-przeglądu obu skilli (clarify: esencja komentarzy + bezpośredniość nazw; polish:
-uproszczenie, optymalizacja, nowoczesne wzorce bibliotek — poparte context7)
-tylko do diffa fazy — zmian tej fazy, nie całego `git diff HEAD`. Tylko raport:
-pomiń własne kroki apply/ask tych skilli i scal oba przeglądy w jedną numerowaną
-listę wyników.
+przeglądu obu skilli tylko do diffa fazy — zmian tej fazy, nie całego
+`git diff HEAD`. Tylko raport: pomiń własne kroki apply/ask tych skilli i scal
+oba przeglądy w jedną numerowaną listę wyników.
 
 ### 6. Bramka przeglądu
 
@@ -112,3 +112,33 @@ na nic nie czekaj. Plan i N są zawsze podane. Reszta przebiegu bez zmian, poza:
 Każde miejsce, w którym zwykle pytasz, rozstrzygnij wg własnej rekomendacji.
 Decyzję, którą użytkownik mógłby podjąć inaczej, zapisz w Decisions log jako
 wpis ⚠ wg skilla plan.
+
+## Tryb worktree
+
+Włącza go wywołujący (np. /exec-plan dla fazy idącej równolegle z innymi),
+zawsze razem z `auto`: po `auto` podaje `worktree`, bezwzględną ścieżkę
+katalogu roboczego i bezwzględną ścieżkę pliku notatki, a plan podaje ścieżką
+bezwzględną do pliku w głównym katalogu repo. Reszta przebiegu jak w trybie
+auto, poza:
+
+- **Katalog roboczy.** Czytaj, zmieniaj, buduj i testuj tylko w katalogu
+  roboczym. Katalog bieżący nie utrzymuje się między wywołaniami Bash, więc
+  każdą komendę uruchamiaj jako `git -C <katalog> …` albo
+  `cd <katalog> && komenda`, a narzędziom plikowym podawaj ścieżki bezwzględne
+  pod tym katalogiem. `HEAD`, `git status` i diff fazy to stan katalogu
+  roboczego, nie głównego katalogu repo.
+- **Plan tylko do odczytu.** Czytaj plan z podanej ścieżki. Nie zapisuj go ani
+  jego kopii w katalogu roboczym: znaczników faz, Last updated i Decisions log
+  nie dotykasz. Zapisze je wywołujący po zmergowaniu fazy.
+- **Krok 3:** faza niewykonalna jak zaplanowano → nie oznaczaj jej `[!]`,
+  napisz notatkę i zakończ, zgłaszając blokadę z powodem.
+- **Brak czegoś od fazy równoległej.** Inne fazy pracują w tym samym czasie we
+  własnych katalogach i ich zmian tu nie ma. Gdy potrzebujesz czegoś, co ma
+  dać jedna z nich, przyjmij założenie, zapisz je jako decyzję ⚠ i idź dalej.
+  Gdy bez tego nie da się skończyć fazy, zgłoś blokadę.
+- **Krok 6:** zamiast aktualizować plan zapisz notatkę pod podaną ścieżką
+  (jedyny zapis poza katalogiem roboczym) i zgłoś wynik. Notatka zawiera:
+  - co faza zmieniła: pliki i jedna linia na zagadnienie,
+  - co założyła o pracy innych faz,
+  - czego potrzebowała, a czego nie miała,
+  - wpisy do Decisions log w formacie skilla plan, gotowe do wklejenia.

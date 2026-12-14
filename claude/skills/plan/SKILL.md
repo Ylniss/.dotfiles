@@ -90,6 +90,7 @@ Quirks, conventions, file paths, prior incidents, anything not derivable from a 
 - **Done when:** ... (mergeable check — repo is not broken at end of phase)
 - **Risk:** low | medium | high
 - **Depends on:** none | phase N
+- **Touches:** files, directories and areas this phase changes
 
 (repeat per phase; single phase is fine if the work is small)
 
@@ -126,6 +127,21 @@ Zostaw linię **Reviewed** w spokoju. Stempluje ją tylko skill plan-review, wi�
 plan edytowany po ostatnim przeglądzie pokazuje się jako nieprzeglądany — i
 słusznie.
 
+## Depends on i Touches
+
+`Depends on` i `Touches` decydują, które fazy /exec-plan wykona jednocześnie:
+
+- **Depends on** znaczy „potrzebuje kodu lub wyniku tej fazy”. Nie wpisuj fazy
+  tylko dlatego, że ma niższy numer: zbędna zależność wymusza kolejność.
+- **Touches** wymienia pliki, katalogi i obszary, które faza zmienia, łącznie
+  ze wspólnymi: rejestracje, konfiguracja, migracje. Plik planu wpisz tylko
+  wtedy, gdy Scope fazy edytuje jego treść; własny znacznik fazy i wpisy w
+  Decisions log się nie liczą.
+- Dwie fazy mogą iść równolegle, gdy żadna nie zależy od drugiej, wprost ani
+  przez inne fazy, a ich `Touches` się nie nakładają. Nakładają się: ta sama
+  ścieżka, katalog zawierający ścieżkę drugiej fazy, ten sam obszar. Faza bez
+  pola `Touches` albo z plikiem planu w `Touches` nakłada się z każdą.
+
 ## Reguły podziału na fazy
 
 1. **Jedna faza, jeśli małe.** Praca na jeden logiczny PR z jednym zagadnieniem:
@@ -139,3 +155,7 @@ słusznie.
    stanie.
 5. **Grupowanie logiczne lub wg ryzyka.** Faza może obejmować wiele zmian
    plików, jeśli dzielą jedno zagadnienie. Granulacja gruba, nie drobna.
+6. **Niezależne części osobno.** Części, które nie potrzebują się nawzajem i
+   zmieniają rozłączne pliki, zapisz jako osobne fazy bez wzajemnego
+   `Depends on`, żeby mogły iść równolegle. Nie tnij w tym celu jednego
+   zagadnienia na kawałki.
