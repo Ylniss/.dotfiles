@@ -1,6 +1,6 @@
 # exec-plan2: równoległe fazy planu
 
-_Last updated: 2026-12-14 — commit `056a486`_
+_Last updated: 2026-12-14 — commit `0e90962`_
 _Reviewed: 2026-12-14 — commit `45689c7`_
 
 ## Phases
@@ -443,6 +443,13 @@ Append-only. Each entry: `YYYY-MM-DD — decision — why`. Future sessions add 
   przerwano — launcher nie odróżni kroku przerwanego od nierozpoczętego, a
   dopisek nie szkodzi, gdy zmian nie ma — alternatywa: wpis „start kroku” w
   pliku stanu, czyli drugi lekki agent na każdy krok.
+- 2026-12-14 — nazwę brancha i ścieżkę worktree fazy składa tylko launcher,
+  wg reguły nazw z kroku 4 `exec-plan2`, i podaje je w `waves` jako
+  `phaseBranch` i `dir`; tryb fazy wyznacza teraz pole `dir`, nie `slug`.
+  Odwraca to wpis o składaniu ścieżek brancha i worktree w skrypcie —
+  launcher i tak musi znać te nazwy przed startem skryptu (wykrywanie
+  wznowienia, harmonogram), więc składanie także w skrypcie dawało drugie
+  miejsce do rozjazdu.
 
 ## Open questions
 

@@ -292,7 +292,7 @@ async function runCommit(where, { head, dir, withPlan }) {
 async function createWorktree(where, { head, phaseBranch, dir }) {
   await runVerified(
     where,
-    'worktree',
+    'create-worktree',
     { executor: MECHANICAL_AGENT, checker: MECHANICAL_AGENT, repairer: REVIEW_AGENT },
     consent('utworzenie brancha i worktree tej fazy') +
       `Utwórz je jedną komendą z czubka bieżącego brancha ${branch}: \`git -C "${root}" worktree add "${dir}" -b ${phaseBranch}\`. ` +
@@ -387,7 +387,7 @@ async function recordStep(where, stateName, step) {
 }
 
 const ROOT_STEPS = ['phase', 'finish', 'commit']
-const WORKTREE_STEPS = ['worktree', 'phase', 'finish', 'commit', 'merge', 'merge-commit', 'cleanup']
+const WORKTREE_STEPS = ['create-worktree', 'phase', 'finish', 'commit', 'merge', 'merge-commit', 'cleanup']
 const FINAL_STEPS = ['finish', 'code-review', 'commit']
 
 // Only the first step of a resumed run may have been cut off midway.
@@ -426,10 +426,8 @@ async function runInRoot({ n, name, from }) {
 }
 
 // `head` is the tip of an existing phase branch.
-function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
+function worktreePhase({ n, name, phaseBranch, dir, from, head }, waveNumbers) {
   const where = `F${n} · ${name}`
-  const phaseBranch = `${branch}-${slug}`
-  const dir = `${root}/.claude/worktrees/${phaseBranch}`
   const note = `${runDir}/phase-${n}.md`
   let tip = head
   const run = steps => runSteps(where, `phase-${n}`, WORKTREE_STEPS, from, steps)
@@ -440,7 +438,7 @@ function worktreePhase({ n, name, slug, from, head }, waveNumbers) {
     resumesMerge: from === 'merge' || from === 'merge-commit',
     create: () =>
       run({
-        worktree: async () => {
+        'create-worktree': async () => {
           tip = await createWorktree(where, { head: head ?? verifiedHead, phaseBranch, dir })
         },
       }),
@@ -503,10 +501,10 @@ async function runFinal() {
   })
 }
 
-// A phase with a slug works in its own worktree, also when a resumed run leaves it alone in its wave.
+// A phase with a dir works in its own worktree, also when a resumed run leaves it alone in its wave.
 for (const wave of waves) {
   if (stops.length) break
-  if (wave.some(p => p.slug)) await runWave(wave)
+  if (wave.some(p => p.dir)) await runWave(wave)
   else await catchStop(() => runInRoot(wave[0]))
 }
 if (!stops.length) await catchStop(runFinal)

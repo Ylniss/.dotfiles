@@ -49,13 +49,14 @@ poprzedni run stanął lub został przerwany i ten run go wznawia. Brak katalogu
 → świeży run: pomiń resztę tego kroku.
 
 Kroki fazy w roocie: `phase`, `finish`, `commit`. Kroki fazy w worktree:
-`worktree`, `phase`, `finish`, `commit`, `merge`, `merge-commit`, `cleanup`.
+`create-worktree`, `phase`, `finish`, `commit`, `merge`, `merge-commit`,
+`cleanup`.
 Kroki etapu końcowego: `finish`, `code-review`, `commit`. Krok startowy to
 następny po ostatniej linii pliku stanu, a potem poprawka wg gita, który przy
 rozjeździe wygrywa:
 
-- **Faza w worktree** (istnieje jej branch `<bieżący>-<slug fazy>`, jej
-  worktree albo plik stanu z linią `worktree`):
+- **Faza w worktree** (istnieje jej branch lub worktree wg reguły nazw z
+  kroku 4 albo plik stanu z linią `create-worktree`):
   - faza `[x]` w planie w `HEAD`, brancha i worktree nie ma → gotowa,
   - faza `[x]` w planie w `HEAD`, a branch lub worktree został → `cleanup`
     (nie `git branch --merged`: obejmuje też branch bez własnych commitów),
@@ -63,8 +64,8 @@ rozjeździe wygrywa:
     `merge` → `merge-commit`,
   - branch ma commit ponad `git merge-base` z bieżącym branchem, a worktree
     jest czysty → `merge`,
-  - inaczej krok ze stanu, nie dalej niż `commit`; stan bez linii `worktree`
-    przy istniejącym worktree → `phase`.
+  - inaczej krok ze stanu, nie dalej niż `commit`; stan bez linii
+    `create-worktree` przy istniejącym worktree → `phase`.
 - **Faza w roocie:** `[x]` w planie w `HEAD` → gotowa. `[x]` tylko w drzewie
   roboczym → `finish` albo `commit` wg stanu. Inaczej `phase`.
 - **Etap końcowy:** wszystkie fazy gotowe → krok po ostatniej linii
@@ -100,10 +101,11 @@ Zatrzymaj się z powodem, gdy:
 - Fala z jedną fazą idzie w roocie, bez brancha i worktree, a faza sama
   odhacza plan. Wyjątek: faza wznawiana, która ma już branch lub worktree,
   zostaje w worktree.
-- Faza w worktree dostaje slug: `p<N>-` i dwa–trzy pierwsze słowa nazwy w
-  kebab-case ASCII (np. `p3-test-t1`). Faza wznawiana zachowuje slug swojego
-  brancha. Jej branch to `<bieżący>-<slug>`, a worktree
-  `<git-root>/.claude/worktrees/<bieżący>-<slug>`.
+- **Reguła nazw.** Faza w worktree dostaje slug: `p<N>-` i dwa–trzy pierwsze
+  słowa nazwy w kebab-case ASCII (np. `p3-test-t1`). Faza wznawiana zachowuje
+  slug swojego brancha. Jej branch to `<bieżący>-<slug>`, a worktree
+  `<git-root>/.claude/worktrees/<bieżący>-<slug>`. Workflow dostaje gotowe
+  nazwy i sam ich nie składa, więc krok 2 i workflow się nie rozjadą.
 - Któraś fala ma co najmniej dwie fazy → pokaż harmonogram (fale, fazy,
   branche) jako pytanie do potwierdzenia w kroku 5. Plan w pełni sekwencyjny
   bez nakładania → jedna linia informacyjna, bez pytania.
@@ -152,7 +154,9 @@ branche, worktree, merge i usuwanie zmergowanych branchy.
   - `branch` — bieżący branch,
   - `runDir` — bezwzględna ścieżka katalogu runu, z ukośnikami `/`,
   - `waves` — fale w kolejności, każda to lista faz `{ n, name }` w kolejności
-    numerów. Faza w worktree dostaje też `slug`. Faza wznawiana dostaje `from`
+    numerów. Faza w worktree dostaje też `phaseBranch` i `dir`: branch i
+    bezwzględną ścieżkę worktree wg reguły nazw z kroku 4, z ukośnikami `/`.
+    Faza wznawiana dostaje `from`
     z krokiem startowym, a gdy jej branch istnieje, także `head` z sha czubka
     tego brancha. Pusta przy wznowieniu etapu końcowego,
   - `notes` — bezwzględne ścieżki notatek `phase-<N>.md`, które już leżą w
