@@ -21,10 +21,21 @@ def --wrapped codex [...args] {
     or ($command == 'debug' and $debug_command == 'prompt-input')
   )
 
-  if $use_profile {
-    ^codex --no-daemon --profile dotfiles ...$args
-    return
+  let mark_pane = ($nu.os-info.name == 'windows' and $env.TERM_PROGRAM? == 'WezTerm' and (is-terminal --stderr))
+  if $mark_pane {
+    print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=dHJ1ZQ==\u{07}"
   }
 
-  ^codex ...$args
+  try {
+    if $use_profile {
+      ^codex --no-daemon --profile dotfiles ...$args
+      return
+    }
+
+    ^codex ...$args
+  } finally {
+    if $mark_pane {
+      print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=\u{07}"
+    }
+  }
 }

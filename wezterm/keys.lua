@@ -40,15 +40,26 @@ M.bindings = {
 
 	{ key = "l", mods = "SHIFT|ALT", action = act.ShowLauncher },
 
-	{ key = "v", mods = "CTRL", action = act.PasteFrom("Clipboard") },
+	-- On Windows a helper process can become WezTerm's foreground process mid-session.
+	{
+		key = "v",
+		mods = "CTRL",
+		action = wezterm.action_callback(function(window, pane)
+			if pane:get_user_vars().IS_CODEX == "true" and pane:is_alt_screen_active() then
+				-- SGR right-click invokes Codex's text paste without probing for an image.
+				window:perform_action(act.SendString("\x1b[<2;1;1M\x1b[<2;1;1m"), pane)
+				return
+			end
+			window:perform_action(act.PasteFrom("Clipboard"), pane)
+		end),
+	},
 
 	-- Claude Code expects LF; Codex handles Alt+Enter as Insert Newline.
 	{
 		key = "Enter",
 		mods = "SHIFT",
 		action = wezterm.action_callback(function(window, pane)
-			local process = (pane:get_foreground_process_name() or ""):lower():gsub("^.*[/\\]", "")
-			if process == "codex.exe" or process == "codex-x86_64-pc-windows-msvc.exe" then
+			if pane:get_user_vars().IS_CODEX == "true" then
 				window:perform_action(act.SendString("\x1b\r"), pane)
 				return
 			end
