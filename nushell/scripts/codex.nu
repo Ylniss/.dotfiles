@@ -21,7 +21,8 @@ def --wrapped codex [...args] {
     or ($command == 'debug' and $debug_command == 'prompt-input')
   )
 
-  let mark_pane = ($nu.os-info.name == 'windows' and $env.TERM_PROGRAM? == 'WezTerm' and (is-terminal --stderr))
+  let windows_tty = ((is-windows) and (is-terminal --stderr))
+  let mark_pane = ($windows_tty and $env.TERM_PROGRAM? == 'WezTerm')
   if $mark_pane {
     print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=dHJ1ZQ==\u{07}"
   }
@@ -36,6 +37,10 @@ def --wrapped codex [...args] {
   } finally {
     if $mark_pane {
       print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=\u{07}"
+    }
+    # A crashed Codex leaves win32-input-mode on, so nushell would read keys as raw [67;46;99;1;0;1_ sequences.
+    if $windows_tty {
+      print -en "\u{1b}[?9001l"
     }
   }
 }
