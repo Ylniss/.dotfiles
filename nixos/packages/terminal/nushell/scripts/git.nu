@@ -89,9 +89,6 @@ def --env gitwta [branch: string, --stay (-s)] {
   git worktree add $path -b $branch
   if not $stay {
     cd $path
-    if 'WEZTERM_PANE' in $env {
-      layout-dev
-    }
   }
 }
 

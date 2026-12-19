@@ -76,7 +76,7 @@ def giti [
   touch ($dir | path join '.gitignore')
 }
 
-# Git Worktree Add: worktree at ../<current dir>-<branch>, then cd there and open layout-dev unless --stay.
+# Git Worktree Add: worktree at ../<current dir>-<branch>, then cd there unless --stay.
 # Checks out the branch if it exists locally or on a remote, otherwise creates it.
 def --env gitwta [branch: string, --stay (-s)] {
   let dir_name = (pwd | path basename)
@@ -89,9 +89,6 @@ def --env gitwta [branch: string, --stay (-s)] {
   }
   if $stay { return }
   cd $path
-  if 'WEZTERM_PANE' in $env {
-    layout-dev
-  }
 }
 
 # Git Worktree Finish: push the branch, merge it into the base branch, delete the worktree and branch. Pass . for the current one.
