@@ -1,7 +1,8 @@
 # Wznowienie starego przebiegu Claude z plikami .state
 
 Tylko dla istniejącego stanu w `exec-plan/<branch>/<slug>/`. Dla nowego
-przebiegu lub `state.json` użyj koordynatora. Nie przejmuj aktywnego runu.
+przebiegu lub `state.json` użyj [koordynatora](coordinator.md). Nie przejmuj
+aktywnego runu.
 
 ## 2. Stan poprzedniego runu
 
@@ -9,12 +10,12 @@ Katalog runu to `<git-common-dir>/exec-plan/<bieżący branch>/<slug planu>/`
 (`git rev-parse --path-format=absolute --git-common-dir`). Workflow trzyma w nim
 `phase-<N>.state` i `final.state` (jedna linia na zweryfikowany krok, w
 kolejności) oraz notatki `phase-<N>.md` faz równoległych, a plik `running`
-leży w nim od kroku 7 do raportu. Jest `running` → zapytaj od razu, jak w
-kroku 5, czy run wykonuje jeszcze inna sesja: tak → zakończ. Katalog istnieje →
-poprzedni run stanął lub został przerwany i ten run go wznawia. Wyjątek:
-`final.state` kończy się linią `commit` → poprzedni run doszedł do końca, a
-przerwano go przed usunięciem katalogu: usuń katalog. Brak katalogu → świeży
-run: pomiń resztę tego kroku.
+leży w nim od kroku 6 do raportu. Jest `running` → zapytaj od razu, jak w
+kroku 5, czy run wykonuje jeszcze inna sesja. Jeśli tak, zakończ.
+
+Gdy `final.state` kończy się linią `commit`, poprzedni run zakończył się
+przed uprzątnięciem katalogu. Usuń katalog i zakończ procedurę wznowienia.
+Każdy nowy przebieg prowadź wg [koordynatora](coordinator.md).
 
 Kroki fazy w roocie: `phase`, `commit`. Kroki fazy w worktree:
 `create-worktree`, `phase`, `commit`, `merge`, `merge-commit`, `cleanup`.
@@ -94,13 +95,8 @@ Zatrzymaj się z powodem, gdy:
 
 ## 5. Pytania
 
-- Przeczytaj cały plan, a poza wznowieniem także pliki z Repo context i kod,
-  którego dotykają fazy do wykonania.
-- Zbierz każde pytanie, którego odpowiedź może zmienić implementację:
-  niejasny zakres, wybór między podejściami, konwencja, ryzyko, Open questions
-  planu. Nie pytaj o to, co plan lub repo już rozstrzyga. Przy wznowieniu
-  pomiń te pytania: zadał je run, który stanął.
-- Dodaj pytania z kroków 2 i 4.
+- Przeczytaj cały plan i zbierz pytania z kroków 2 i 4. Pomiń pytania
+  o implementację, które padły w przerwanym runie.
 - Plan z `Reviewed: never` → dodaj pytanie, czy najpierw uruchomić
   `/plan-review`. Tak → zakończ z prośbą o `/plan-review`, a potem ponowne
   `/exec-plan`.
@@ -108,25 +104,14 @@ Zatrzymaj się z powodem, gdy:
   do wyczerpania. Rekomendowana opcja pierwsza.
 - Potwierdź cały przebieg z commitami i sprzątaniem przed zmianami, o ile użytkownik już go nie zatwierdził.
 
-## 6. Zapisz odpowiedzi
-
-Przy braku nowych odpowiedzi lub przy wznowieniu pomiń ten krok, bo commit planu wciągnąłby zmiany wznawianego
-kroku.
-
-- Dopisz odpowiedzi do Key decisions (pre-implementation) planu: decyzja,
-  dlaczego, co odrzucono. Podbij Last updated.
-- Zacommituj sam plan jedną krótką linią opisującą zmianę, żeby odpowiedzi nie
-  wpadły do commitu fazy 1. Plan ignorowany przez git (`git check-ignore`) →
-  nie commituj go i nie dodawaj siłą.
-
-## 7. Uruchom workflow
+## 6. Uruchom workflow
 
 Zgoda z kroku 5 obejmuje workflow, commity, branche, worktree, merge i usuwanie zmergowanych branchy.
 
 - Harmonogram ma fazę w worktree, a `git check-ignore -q .claude/worktrees/x`
   nie potwierdza ignorowania → dopisz linię `.claude/worktrees/` do
   `<git-common-dir>/info/exclude` i powiedz to w jednej linii.
-- Utwórz katalog runu, jeśli go nie ma, i pusty plik `running` w nim.
+- Utwórz pusty plik `running` w katalogu runu.
 - Wczytaj `~/.claude/skills/finish/finish.json`.
 - Uruchom Workflow z `name` = `exec-plan-resume` i `args`, każda ścieżka z
   ukośnikami `/`:
@@ -142,17 +127,17 @@ Zgoda z kroku 5 obejmuje workflow, commity, branche, worktree, merge i usuwanie 
     jej branch istnieje, także `tip` z sha czubka tego brancha. Faza, której
     czubek to `MERGE_HEAD` roota, dostaje też `merging: true`,
   - `notes` — bezwzględne ścieżki notatek `phase-<N>.md`, które już leżą w
-    katalogu runu; pusta lista przy świeżym runie,
+    katalogu runu,
   - `finalFrom` — krok startowy wznawianego etapu końcowego; pomiń bez
     takiego wznowienia,
-  - `head` — sha HEAD roota po kroku 6,
+  - `head` — SHA bieżącego HEAD roota,
   - `planTracked` — false, gdy plan jest ignorowany przez git,
   - `phaseModel`, `phaseEffort`, `reviewModel`, `reviewEffort`, `base`,
   - `finish` — zawartość `finish.json`.
 - Powiedz w jednej linii, że workflow ruszył i że postęp widać w `/workflows`.
   Czekaj na powiadomienie o końcu — nie odpytuj.
 
-## 8. Raport
+## 7. Raport
 
 Z wyniku workflowu:
 

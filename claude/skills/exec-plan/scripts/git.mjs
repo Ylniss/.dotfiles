@@ -15,7 +15,7 @@ export function assertHead(here, branch, head) {
     throw new Error('Nieoczekiwany branch lub HEAD, oczekiwano ' + branch + ' ' + head)
 }
 
-export function clean(here) {
+export function assertClean(here) {
   if (here('status', '--porcelain') || mergeHead(here))
     throw new Error('Nieczyste drzewo lub otwarty merge')
 }
@@ -29,7 +29,7 @@ export function createWorktree(p, head) {
   }
   const here = inDir(p.dir)
   assertHead(here, p.branch, head)
-  clean(here)
+  assertClean(here)
 }
 
 export function cleanup(p) {
@@ -37,7 +37,7 @@ export function cleanup(p) {
   if (existsSync(p.dir)) {
     const here = inDir(p.dir)
     assertHead(here, p.branch, p.tip)
-    clean(here)
+    assertClean(here)
     git('worktree', 'remove', p.dir)
   }
   if (git('branch', '--list', p.branch)) {
@@ -50,7 +50,7 @@ export function cleanup(p) {
 
 export function beginMerge(tip) {
   if (!mergeHead()) {
-    clean(git)
+    assertClean(git)
     try {
       git('merge', '--no-ff', '--no-commit', tip)
     } catch (error) {
@@ -89,6 +89,6 @@ export function commit(here, { parent, second, tree, message }) {
   const parents = second ? parent + ' ' + second : parent
   if (here('show', '-s', '--format=%P %T', sha) !== parents + ' ' + tree)
     throw new Error('Nieoczekiwani rodzice lub zawartość commita')
-  clean(here)
+  assertClean(here)
   return sha
 }

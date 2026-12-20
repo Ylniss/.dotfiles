@@ -1,32 +1,8 @@
+import { phases, section } from './plan.mjs'
+
 function numbers(list) {
   if (!/^\d+(\s*,\s*\d+)*$/.test(list)) throw new Error('Błędna lista faz: ' + list)
   return list.split(',').map(Number)
-}
-
-function section(plan, title) {
-  return plan.split(/^## /m).find(part => part.startsWith(title + '\n'))?.split('\n').slice(1) ?? []
-}
-
-export function phases(source) {
-  const plan = source.replaceAll('\r', '')
-  const index = new Map()
-  for (const line of section(plan, 'Phases')) {
-    if (!line.trim()) continue
-    const match = line.match(/^- \[([ x!~])\] (\d+)\. (.+)$/)
-    if (!match || index.has(+match[2])) throw new Error('Błędny wpis w Phases: ' + line)
-    index.set(+match[2], { status: match[1], name: match[3] })
-  }
-  if (!index.size) throw new Error('Brak faz w Phases')
-  const seen = new Set()
-  for (const line of section(plan, 'Phase detail')) {
-    const match = line.match(/^### \[([ x!~])\] Phase (\d+):/)
-    if (!match) continue
-    const n = +match[2]
-    if (seen.has(n) || index.get(n)?.status !== match[1]) throw new Error('Sprzeczne oznaczenia fazy ' + n)
-    seen.add(n)
-  }
-  if (index.size !== seen.size) throw new Error('Brak nagłówka w Phase detail')
-  return index
 }
 
 export function schedule(source, extra = []) {

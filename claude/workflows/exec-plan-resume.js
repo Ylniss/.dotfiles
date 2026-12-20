@@ -135,7 +135,6 @@ const withRepair = schema => ({
   required: [...schema.required, 'repair'],
 })
 
-const PHASE_SCOPE = { diffCommand: 'git diff HEAD', desc: 'niezacommitowane zmiany i nowe nieśledzone pliki' }
 const BASE_SCOPE = {
   diffCommand: `git diff $(git merge-base ${base} HEAD)`,
   desc: `zmiany od merge-base z ${base}, łącznie z niezacommitowanymi`,
@@ -265,7 +264,7 @@ async function runPhase(where, n, resumed, worktree) {
             ...(planTracked ? [`\`git status --porcelain -- ${plan}\` jest pusty: faza nie zmieniła kopii planu.`] : []),
           ]
         : [`W ${plan} faza ${n} ma znacznik [x] w nagłówku w Phase detail i na liście Phases.`]),
-      testsCheck(r, `\`${PHASE_SCOPE.diffCommand}\` i nieśledzone pliki`),
+      testsCheck(r, '`git diff HEAD` i nieśledzone pliki'),
     ],
   )
   if (worktree) notes.add(worktree.note)
@@ -452,7 +451,6 @@ async function runCleanup(where, { phaseBranch, dir }) {
   )
 }
 
-// A lost entry only makes the next run redo a step.
 async function recordStep(where, stateName, step) {
   const file = `${runDir}/${stateName}.state`
   const written = await agent(
@@ -539,8 +537,7 @@ async function runWave(wave) {
   const created = []
   for (const member of members) if (!(await catchStop(member.create))) created.push(member)
 
-  // Merges run in the root one at a time, in phase order, each as soon as its phase and the earlier merges are done.
-  // The phase whose merge is in progress goes first: its MERGE_HEAD in the root would block any other merge.
+  // Resume the open merge first because its MERGE_HEAD blocks every other merge.
   const order = [...created.filter(m => m.merging), ...created.filter(m => !m.merging)]
   let earlierMerges = Promise.resolve()
   let unfinishedMerge = null

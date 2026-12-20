@@ -85,7 +85,11 @@ if (step === 'finish') {
 if (step === 'tests') return workflow('tests-run', { scope, repairAgent: reviewAgent, where })
 
 const base = common + scope.diffCommand + ' oraz git ls-files --others --exclude-standard. ' + scope.context
-const review = (prompt, label, schema) => agent(base + '\n' + prompt, { ...reviewAgent, phase: where, label, schema })
+async function review(prompt, label, schema) {
+  const result = await agent(base + '\n' + prompt, { ...reviewAgent, phase: where, label, schema })
+  if (!result) throw new Error('Brak wyniku: ' + label)
+  return result
+}
 if (step === 'documents') {
   return review('Sprawdź kompletność wszystkich dokumentów, odwołania, format i kryteria całego planu. ' +
     'Zastosuj zatwierdzone poprawki dokumentacji. Wykonaj wymagane testy dokumentacji i podaj wyniki lub blokadę.', 'Przegląd dokumentów')
@@ -97,11 +101,9 @@ const report = await review('Wykonaj code review pod kątem regresji. Tylko rapo
     properties: { findings: { type: 'array', items: str }, blocked: { type: 'array', items: str } },
     required: ['findings', 'blocked'],
   })
-if (!report) throw new Error('Brak wyniku przeglądu')
 if (report.blocked.length) return { stop: { where, step, gaps: report.blocked }, ...report }
 if (!report.findings.length) return report
 const fixes = await review('Spróbuj obalić każde zgłoszenie. Napraw potwierdzone błędy, dodaj testy regresji. ' +
   'Uzasadnij każde odrzucenie i podaj wyniki napraw lub blokadę. Pełne testy wykona kolejny krok.\n' +
   JSON.stringify(report.findings), 'Weryfikacja i naprawa regresji')
-if (!fixes) throw new Error('Brak wyniku napraw')
 return { ...report, fixes }

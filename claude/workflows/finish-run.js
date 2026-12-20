@@ -300,23 +300,26 @@ async function runStage({ skills, applyModel, splitByCategory }) {
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
   const blocked = reports.flatMap(r => r.blocked)
   if (blocked.length) throw new Stop(step, blocked)
-  for (const r of reports) {
-    decisions.push(...r.decisions.map(d => ({ where, step, ...d })))
-    skipped.push(...r.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
+  function collectDecisionsAndSkipped(report) {
+    decisions.push(...report.decisions.map(d => ({ where, step, ...d })))
+    skipped.push(...report.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
   }
-  const selected = reports.filter(r => r.findings.length)
-  const merged = selected.length < 2 ? { findings: selected[0]?.findings ?? [], decisions: [], skipped: [] } :
-    await runAgent(step, step + ' scalenie', 'Scal raporty ' + step + ' dla ' + scope.desc + '. ' + selection + '\n' +
-      JSON.stringify(selected.map(r => r.findings)), { ...reviewAgent, schema: MERGE_RESULT })
-  decisions.push(...merged.decisions.map(d => ({ where, step, ...d })))
-  skipped.push(...merged.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
-  if (!merged.findings.length) {
+  for (const report of reports) collectDecisionsAndSkipped(report)
+  const selected = reports.map(r => r.findings).filter(group => group.length)
+  let findings = selected[0] ?? []
+  if (selected.length > 1) {
+    const merged = await runAgent(step, step + ' scalenie', 'Scal raporty ' + step + ' dla ' + scope.desc + '. ' + selection + '\n' +
+      JSON.stringify(selected), { ...reviewAgent, schema: MERGE_RESULT })
+    collectDecisionsAndSkipped(merged)
+    findings = merged.findings
+  }
+  if (!findings.length) {
     checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
     return
   }
   const applyAgent = applyModel ? { ...reviewAgent, model: applyModel } : reviewAgent
-  const firstResult = await applyFindings(step, applyAgent, merged.findings)
-  const result = await verifyAndRepair(step, firstResult, applyPrompt(merged.findings), r =>
+  const firstResult = await applyFindings(step, applyAgent, findings)
+  const result = await verifyAndRepair(step, firstResult, applyPrompt(findings), r =>
     r.applied.length
       ? [
           `Każda pozycja applied jest widoczna w \`${scope.diffCommand}\` (lub w nieśledzonym pliku) w podanym pliku blisko podanej linii: ${JSON.stringify(r.applied)}`,
@@ -324,9 +327,8 @@ async function runStage({ skills, applyModel, splitByCategory }) {
         ]
       : [],
   )
-  decisions.push(...result.decisions.map(d => ({ where, step, ...d })))
+  collectDecisionsAndSkipped(result)
   applied.push(...result.applied)
-  skipped.push(...result.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
 }
 
 // A sub-workflow loads by name at call time, so a mid-run edit can break it; a Stop keeps the result.

@@ -61,13 +61,15 @@ test('dokumenty i pusty przegląd uruchamiają po jednym recenzencie, regresja d
       return { findings: [], blocked: [] }
     })
     assert.equal(count, 1)
+    await assert.rejects(simulate({ ...config, step }, async () => null), /Brak wyniku: Przegląd/)
   }
   const fixes = await simulate({ ...config, step: 'review' }, async (_, opts) =>
     opts.schema ? { findings: ['usterka'], blocked: [] } : 'naprawiono')
   assert.equal(fixes.fixes, 'naprawiono')
   const incomplete = await simulate({ ...config, step: 'review' }, async () => ({ findings: [], blocked: ['brak diffu'] }))
   assert.deepEqual(incomplete.stop.gaps, ['brak diffu'])
-  await assert.rejects(simulate({ ...config, step: 'review' }, async () => null))
+  await assert.rejects(simulate({ ...config, step: 'review' }, async (_, opts) =>
+    opts.schema ? { findings: ['usterka'], blocked: [] } : null), /Brak wyniku: Weryfikacja i naprawa/)
 })
 
 const empty = { findings: [], decisions: [], skipped: [], blocked: [] }

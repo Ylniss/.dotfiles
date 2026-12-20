@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { agent, command, result, roles } from '../scripts/agent.mjs'
-import { documentsOnly } from '../scripts/plan.mjs'
+import { documentsOnly } from '../scripts/documents.mjs'
 import { schedule } from '../scripts/waves.mjs'
 
 const runScript = fileURLToPath(new URL('../scripts/run.mjs', import.meta.url))
@@ -70,7 +70,7 @@ test('Order, dodatkowe zależności, brakujące i zablokowane fazy', () => {
   assert.throws(() => ids(source.replace('[ ]', '[x]')), /Sprzeczne/)
 })
 
-const postcards = source.replace('## Order', '- [ ] 4. D\n- [ ] 5. E\n## Order')
+const fivePhasePlan = source.replace('## Order', '- [ ] 4. D\n- [ ] 5. E\n## Order')
   .replace('3 ← 1, 2 (router)', '3 ← 1, 2; 4 ← 1, 2\n- Wave 3: 5 ← 3, 4')
   + '### [ ] Phase 4: D\n### [ ] Phase 5: E\n## Decisions log (during implementation)\n\n## Open questions\n'
 
@@ -104,7 +104,7 @@ function repo(t, ignored = false) {
   mkdirSync(join(root, 'plans'))
   write('.gitignore', '.claude/worktrees/\n' + (ignored ? 'plans/\n' : ''))
   write('shared.txt', 'before\n')
-  write(plan, postcards)
+  write(plan, fivePhasePlan)
   git('add', '-A')
   git('commit', '-m', 'base')
   git('switch', '-c', 'feature/test')
@@ -131,7 +131,7 @@ test('tylko dokumenty, bez pomijania kodu i plików konfiguracji', () => {
 
 test('decyzje przed implementacją i obowiązkowa integracja po czystym merge', t => {
   const { git, run, write } = repo(t)
-  write(plan, postcards + '\nDecyzja\n')
+  write(plan, fivePhasePlan + '\nDecyzja\n')
   write('other.txt', 'other\n')
   assert.throws(() => run('decisions'), /ograniczonych do planu/)
   git('add', 'other.txt')
@@ -175,7 +175,7 @@ test('wznowienie przed commitem merge nie przyjmuje cudzych zmian w indeksie', t
   assert.throws(() => run('accept', '1'), /Najpierw check/)
 })
 
-test('pocztówki, dwie fale, konflikt, przerwanie i automatyczne sprzątanie', t => {
+test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
   const { git, run, write } = repo(t)
   assert.equal(run('preview', ...args).existing, false)
   const { state, dir } = run('start', ...args)
@@ -250,7 +250,30 @@ test('pocztówki, dwie fale, konflikt, przerwanie i automatyczne sprzątanie', t
 
 const single = '## Phases\n- [ ] 1. A\n## Phase detail\n### [ ] Phase 1: A\n'
 
-test('natywny Claude wymaga kompletnej weryfikacji tego samego drzewa przed commitem', t => {
+test('przykłady w Repo context nie zastępują kryteriów ani znaczników fazy', t => {
+  const { root, run, write } = repo(t, true)
+  const sample = '## Phases\n- [ ] 1. Sample\n## Phase detail\n### [ ] Phase 1: Sample\n' +
+    '### [x] Phase 1: Sample\n## Decisions log (during implementation)\n'
+  const example = '## Repo context\n~~~md\n' + sample + '~~~\n'
+  const fenced = '```md\n' + sample + '```\n'
+  const list = '## Phases\n' + fenced
+  const details = '## Phase detail\n' + fenced
+  const body = 'Scope: dokument\n' + fenced + 'Done when: gotowy\n'
+  const log = '## Decisions log (during implementation)\n'
+  const rest = '## Open questions\nBrak\n'
+  const crlf = text => text.replaceAll('\n', '\r\n')
+  write(plan, crlf(example + list + '- [ ] 1. A\n' + details + '### [ ] Phase 1: A\n' + body + log + rest))
+  const { state } = run('start', ...args)
+  write('readme.md', 'OK\n')
+  writeFileSync(state.waves[0][0].note, 'Dokument\n## Decisions log\n- wpis')
+  const { packet } = run('check', '1')
+  assert.equal(JSON.parse(readFileSync(packet, 'utf8')).criteria, crlf('1: A\n' + body.trim()))
+  const { head } = run('accept', '1')
+  const completed = list + '- [x] 1. A\n' + details + '### [x] Phase 1: A — ' + head.slice(0, 7) + '\n'
+  assert.equal(readFileSync(join(root, plan), 'utf8'), crlf(example + completed + body + log + '\n- wpis\n\n' + rest))
+})
+
+test('koordynator dla hosta Claude wymaga kompletnej weryfikacji tego samego drzewa przed commitem', t => {
   const { run, write, git, reports } = repo(t, true)
   write(plan, single)
   const { state } = run('start', 'claude', 'fable', 'high', 'opus', 'high', 'main')

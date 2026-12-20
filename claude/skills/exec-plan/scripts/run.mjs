@@ -2,8 +2,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { basename, join, relative, resolve } from 'node:path'
 import { roles } from './agent.mjs'
 import { schedule } from './waves.mjs'
-import { complete, criteria, documentsOnly, fillRootShas, textChecks } from './plan.mjs'
-import { assertHead, assertSnapshot, beginMerge, clean, cleanup, commit, createWorktree, git, inDir, matchesSnapshot, mergeHead, paths, stage } from './git.mjs'
+import { complete, criteria, fillRootShas } from './plan.mjs'
+import { documentsOnly, textChecks } from './documents.mjs'
+import { assertClean, assertHead, assertSnapshot, beginMerge, cleanup, commit, createWorktree, git, inDir, matchesSnapshot, mergeHead, paths, stage } from './git.mjs'
 
 const [, , action, path, ...args] = process.argv
 const root = git('rev-parse', '--show-toplevel')
@@ -15,8 +16,8 @@ const slug = basename(plan, '.md')
 if (!/^plans\/[^/]+\.md$/.test(plan) || !slug || slug === '.' || slug === '..') throw new Error('Podaj plans/<slug>.md')
 const common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
 const dir = join(common, 'exec-plan-codex', branch, slug)
-const file = join(dir, 'state.json')
-const existing = existsSync(file)
+const stateFile = join(dir, 'state.json')
+const existing = existsSync(stateFile)
 const head = () => git('rev-parse', 'HEAD')
 
 function prepare(host, phaseModel, phaseEffort, reviewModel, reviewEffort, base, ...options) {
@@ -46,8 +47,8 @@ function prepare(host, phaseModel, phaseEffort, reviewModel, reviewEffort, base,
 }
 
 function save() {
-  writeFileSync(file + '.tmp', JSON.stringify(state, null, 2))
-  renameSync(file + '.tmp', file)
+  writeFileSync(stateFile + '.tmp', JSON.stringify(state, null, 2))
+  renameSync(stateFile + '.tmp', stateFile)
 }
 
 function currentWave() {
@@ -162,18 +163,26 @@ function activePhase(id) {
   return p
 }
 
+function phaseRepo(p, resolution) {
+  const local = Boolean(p.dir) && !resolution
+  const cwd = local ? p.dir : root
+  const here = local ? inDir(cwd) : git
+  const phaseBranch = local ? p.branch : branch
+  assertHead(here, phaseBranch, local ? p.start : state.head)
+  return { local, cwd, here, phaseBranch }
+}
+
+const checkSteps = ['phase', 'verify', 'resolve', 'verify-resolution']
+
 function check(id, ...extra) {
   const p = activePhase(id)
-  if (!['phase', 'verify', 'resolve', 'verify-resolution'].includes(p.step)) throw new Error('Niedostępny krok ' + p.step)
+  if (!checkSteps.includes(p.step)) throw new Error('Niedostępny krok ' + p.step)
   const resolution = ['resolve', 'verify-resolution'].includes(p.step)
   const core = ['diff', resolution ? 'integration' : 'scope', 'done', 'tests']
   const required = [...core, ...new Set([...(p.required?.slice(core.length) ?? []), ...extra])]
   if (new Set(extra).size !== extra.length || extra.some(key => core.includes(key) || !/^[\w.-]+$/.test(key)))
     throw new Error('Podaj różne identyfikatory kontroli')
-  const local = p.dir && !resolution
-  const cwd = local ? p.dir : root
-  const here = local ? inDir(cwd) : git
-  assertHead(here, local ? p.branch : branch, local ? p.start : state.head)
+  const { local, cwd, here, phaseBranch } = phaseRepo(p, resolution)
   if (mergeHead(here) !== (resolution ? p.tip : '')) throw new Error('Nieoczekiwany MERGE_HEAD')
   if (local && here('status', '--porcelain', '--', plan)) throw new Error('Zmieniono kopię planu')
   const note = readFileSync(p.note, 'utf8').trim()
@@ -186,7 +195,7 @@ function check(id, ...extra) {
   p.required = required
   const packet = join(dir, 'check-' + p.n + '.json')
   const previous = state.waves.flat().filter(other => other.step === 'done').map(other => other.note)
-  const data = { n: p.n, cwd, branch: local ? p.branch : branch, head: here('rev-parse', 'HEAD'),
+  const data = { n: p.n, cwd, branch: phaseBranch, head: here('rev-parse', 'HEAD'),
     plan: resolve(plan), criteria: criteria(plan, p.n), note, previous, files, textChecks: textChecks(cwd, files),
     tree, required, conflicts: p.conflicts, phaseReport: resolution ? p.phaseReport : undefined }
   writeFileSync(packet, JSON.stringify(data, null, 2))
@@ -214,9 +223,7 @@ function accept(id, message) {
   const p = activePhase(id)
   if (!['verify', 'verify-resolution'].includes(p.step)) throw new Error('Najpierw check dla fazy ' + id)
   const resolution = p.step === 'verify-resolution'
-  const local = p.dir && !resolution
-  const here = local ? inDir(p.dir) : git
-  assertHead(here, local ? p.branch : branch, local ? p.start : state.head)
+  const { local, here } = phaseRepo(p, resolution)
   assertSnapshot(here, p.tree)
   const report = verifyReport(p)
   delete p.required
@@ -228,7 +235,7 @@ function accept(id, message) {
   delete p.tree
   if (local) p.phaseReport = report
   if (!local) complete(plan, p, state.head)
-  saveCommit(p, message || p.name, Boolean(local))
+  saveCommit(p, message || p.name, local)
 }
 
 function finalStep(step) {
@@ -248,7 +255,7 @@ function finalStep(step) {
 
 function recovery() {
   if (state.pending || !currentWave()) return []
-  return currentWave().filter(p => ['phase', 'verify', 'resolve', 'verify-resolution'].includes(p.step)).map(p => {
+  return currentWave().filter(p => checkSteps.includes(p.step)).map(p => {
     const cwd = p.conflicts ? root : p.dir || root
     return { n: p.n, cwd, step: p.step, noteExists: existsSync(p.note),
       changes: inDir(cwd)('status', '--porcelain'), conflicts: p.conflicts }
@@ -267,11 +274,11 @@ function run() {
   }
   if (action === 'start') {
     if (existing) throw new Error('Istnieje stan, sprawdź status')
-    clean(git)
+    assertClean(git)
     if (state.waves.some(w => w.length > 1)) git('check-ignore', '-q', '.claude/worktrees/x')
     mkdirSync(dir, { recursive: true })
     state.running = true
-    writeFileSync(file, JSON.stringify(state, null, 2), { flag: 'wx' })
+    writeFileSync(stateFile, JSON.stringify(state, null, 2), { flag: 'wx' })
     advance()
     return describe()
   }
@@ -294,12 +301,12 @@ function run() {
     case 'final': finalStep(...args); break
     case 'close':
       if (next().length || head() !== state.head) throw new Error('Wykonanie nieukończone')
-      clean(git)
-    for (const name of ['journal.md', ...state.waves.flat().flatMap(p => ['phase-' + p.n + '.md', 'check-' + p.n + '.json'])]) {
+      assertClean(git)
+      for (const name of ['journal.md', ...state.waves.flat().flatMap(p => ['phase-' + p.n + '.md', 'check-' + p.n + '.json'])]) {
         const path = join(dir, name)
         if (existsSync(path)) unlinkSync(path)
       }
-      unlinkSync(file)
+      unlinkSync(stateFile)
       return { completed: true, head: head() }
     default: throw new Error('Nieznana operacja ' + action)
   }
@@ -309,5 +316,5 @@ function run() {
 
 if (!existing && !['preview', 'start', 'decisions'].includes(action)) throw new Error('Brak stanu wykonania')
 if (existsSync(join(common, 'exec-plan', branch, slug))) throw new Error('Wznów natywny workflow Claude')
-const state = existing ? JSON.parse(readFileSync(file, 'utf8')) : action === 'decisions' ? null : prepare(...args)
+const state = existing ? JSON.parse(readFileSync(stateFile, 'utf8')) : action === 'decisions' ? null : prepare(...args)
 console.log(JSON.stringify(run(), null, 2))
