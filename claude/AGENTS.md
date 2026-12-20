@@ -3,6 +3,10 @@
 ## Workflow
 
 - Discuss the problem and get my approval before you change files or commit.
+- In Codex, explicitly invoking `$plan-review` or `$finish` is my approval to apply the skill's recommendations without further discussion or confirmation. This includes delegated work.
+  - `$plan-review` may update only the selected plan, including review stamps.
+  - `$finish` may apply recommended fixes, update affected references and verify the changes.
+  - Leave unselected findings untouched. Neither invocation authorizes a commit. Honor narrower requests such as report-only.
 - Change files with Edit and Write. Use the shell only for bulk edits.
 
 ## Code Style

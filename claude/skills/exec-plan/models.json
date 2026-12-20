@@ -1,0 +1,23 @@
+{
+  "codex": {
+    "aliases": {
+      "astra": "gpt-6.3-astra",
+      "sol": "gpt-6.2-sol",
+      "luna": "gpt-6-luna"
+    },
+    "check": ["luna", "low"],
+    "split": ["sol", "medium"],
+    "apply": "sol"
+  },
+  "claude": {
+    "aliases": {
+      "haiku": "haiku",
+      "sonnet": "sonnet",
+      "opus": "opus",
+      "fable": "fable"
+    },
+    "check": ["sonnet", "low"],
+    "split": ["sonnet", "medium"],
+    "apply": "sonnet"
+  }
+}

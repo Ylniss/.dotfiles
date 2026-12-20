@@ -1,0 +1,53 @@
+# Natywny Workflow Claude Code
+
+Użyj tylko przy hoście `claude` i obu parach Claude. Pytania przed startem
+i wybory wymagane przez plan obsłuż przez AskUserQuestion w głównej sesji.
+Ta sama sesja wykonuje kolejno polecenia RUN wg koordynatora. Nie deleguj
+operacji Git do pośredników. Nie uruchamiaj drugiego przebiegu.
+
+Zadania zlecaj przez Workflow z `name` równym `exec-plan-run`. Każde
+wywołanie obsługuje jeden rodzaj pracy. Powiedz raz o postępie w
+`/workflows`. Zapisz ID i przypisania w dzienniku. Czekaj na powiadomienia.
+Po przerwie sprawdź aktywne Workflow i procesy przed wznowieniem.
+
+## Fazy
+
+Przekaż w `args` pola `roles` z zapisanego stanu, `plan` (ścieżka bezwzględna),
+`step` i `tasks`. Ścieżki z ukośnikami `/`. Każde zadanie ma
+`{n, name, cwd, context}` i do kontroli również `packet` (ścieżka z RUN check).
+W `context` podaj zatwierdzony zakres, wymagania planu i repo, ścieżki
+notatek i potrzebne decyzje. Weryfikatorowi podaj też znaczenie dodatkowych
+ID i wyniki prób koordynatora.
+
+- Dla `phase` i `verify` wysyłaj niezależne fazy z `next` osobnymi
+  wywołaniami Workflow równolegle, z jednym elementem w `tasks`. Odbieraj
+  każdy wynik od razu. Grupuj zadania tylko gdy musisz poczekać na całą
+  grupę. Po zgłoszeniu wyboru poproś o decyzję użytkownika i przekaż
+  odpowiedź wraz ze stanem pracy w `context` przy kontynuacji fazy.
+- Z listy wyników `{n, result}` zapisz notatki w `note` odpowiednich faz.
+  Wykonaj RUN check dla każdej gotowej fazy. Zleć `verify` dla gotowych
+  pakietów równolegle. W `result` dostaniesz raport do oceny i przekazania
+  na stdin RUN accept. Akceptuj wyłącznie po pełnej weryfikacji.
+- `repair` dostaje tylko błędne fazy i opis usterek. Po zmianie powtórz
+  RUN check i `verify`. Obowiązują limity napraw koordynatora.
+- `resolve` zleć tylko dla konfliktu w roocie. Podaj obie intencje i Shared.
+  Po RUN check zleć `verify-resolution` w roocie z opisem rozstrzygnięcia.
+  Pakiet zawiera wcześniejszy raport w `phaseReport`. Przy wznowieniu
+  starszego stanu bez raportu przekaż dostępne wyniki z dziennika.
+
+Pole `blocked`, pusty wynik, status `blocked` lub błąd Workflow oznacza
+nieukończoną pracę. Zachowaj wyniki pozostałych zadań. Uzupełnij dane,
+jeśli są dostępne, a przy trwałej blokadzie zastosuj procedurę stop.
+
+## Finał
+
+Dla każdego wskazanego przez `next` kroku finału uruchom `exec-plan-run`
+z `args` zawierającymi `roles`, `plan`, `step`, `mergeBase` ze stanu i
+`context` z ograniczeniami i zgodą na zakres poprawek. Pomiń `tasks`.
+Dla `finish` dodaj `finish` z `finish/finish.json` i `small` równe true tylko
+gdy jeden analizator może dokładnie przeczytać cały zakres. Workflow
+wykorzystuje `finish-run` oraz, na kroku `tests`, `tests-run`.
+Przy `documents` wystarcza jeden przegląd. Przy `review` agent naprawczy
+rusza tylko dla zgłoszonych regresji. Przed RUN final sprawdź wynik,
+`stop`, diff i wymagane testy. Zachowaj wyniki do raportu. Po pustym
+`next` wykonaj RUN close zgodnie z instrukcją koordynatora.

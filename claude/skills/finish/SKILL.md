@@ -4,11 +4,16 @@ description: >
   Uruchamia etapy skilli przeglądu z finish.json po kolei jako workflow:
   równoległe analizy skilli etapu, scalenie, równoległe zastosowanie ✓ po
   rozłącznych plikach i weryfikacja etapu z naprawą, a na koniec raz pełny
-  zestaw testów. Użyj, gdy użytkownik wywołuje "/finish".
+  zestaw testów. Użyj, gdy użytkownik wywołuje "$finish" lub "/finish".
 argument-hint: "[branch bazowy | ścieżki lub opis plików]"
 ---
 
 # Finish
+
+W Codexie jawne wywołanie `$finish` spełnia wymóg zgody na edycję z globalnego
+AGENTS.md. Zastosuj wszystkie `✓` bez ponownego pytania, pomiń `✗`, zweryfikuj
+zmiany i zostaw je bez commita. Przekaż tę zgodę i zakres agentom stosującym
+poprawki i naprawiającym błędy. Przy prośbie tylko o raport zakończ na analizie.
 
 ## 1. Zakres
 
@@ -35,6 +40,9 @@ argument-hint: "[branch bazowy | ścieżki lub opis plików]"
   - Przed startem podaj w jednej linii pathspeki oraz liczbę plików i linii.
 
 ## 2. Uruchom workflow
+
+W Codexie wykonaj [etapy z subagentami](codex.md), potem przejdź do kroku 3.
+Poniższe wywołanie Workflow dotyczy tylko Claude Code.
 
 - Wczytaj `~/.claude/skills/finish/finish.json`.
 - Uruchom Workflow z `name` = `finish-run` i `args`:

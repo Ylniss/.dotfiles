@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { roles } from '../scripts/agent.mjs'
+
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+const config = {
+  roles: roles('claude', 'fable', 'high', 'opus', 'medium'),
+  plan: '/repo/plans/a.md', context: 'Pomiń plik A', mergeBase: 'abc',
+  finish: JSON.parse(read('../../finish/finish.json')),
+}
+const tasks = [1, 2].map(n => ({ n, name: 'Faza ' + n, cwd: '/repo/' + n, context: 'zakres ' + n }))
+
+// The Workflow runtime evaluates the body with top-level await and return.
+function simulate(args, agent, name = 'exec-plan-run') {
+  const script = read('../../../workflows/' + name + '.js').replace('export const meta', 'const meta')
+  const AsyncFunction = (async () => {}).constructor
+  const body = new AsyncFunction('args', 'agent', 'parallel', 'workflow', 'log', script)
+  return body(args, agent, jobs => Promise.all(jobs.map(run => run())),
+    (child, input) => simulate(input, agent, child), () => {})
+}
+
+test('niezależne fazy ruszają równolegle, blokada nie gubi drugiego wyniku', async () => {
+  const active = []
+  const result = await simulate({ ...config, step: 'phase', tasks }, async (prompt, opts) => {
+    assert.equal(opts.model, 'fable')
+    assert.equal(opts.effort, 'high')
+    active.push(opts.label)
+    await Promise.resolve()
+    assert.equal(active.length, 2)
+    if (prompt.includes('/repo/1')) throw new Error('wybór użytkownika')
+    return 'notatka'
+  })
+  assert.match(result[0].blocked, /wybór użytkownika/)
+  assert.deepEqual(result[1], { n: 2, result: 'notatka' })
+})
+
+test('kontrola fazy i integracji, brak pakietu i przerwany agent', async () => {
+  for (const step of ['verify', 'verify-resolution']) {
+    const input = tasks.map(t => ({ ...t, packet: '/git/check-' + t.n + '.json' }))
+    const checked = await simulate({ ...config, step, tasks: input }, async (prompt, opts) => {
+      assert.equal(opts.model, 'sonnet')
+      assert.equal(opts.effort, 'low')
+      assert.ok(opts.schema.required.includes('checks'))
+      if (prompt.includes('/git/check-1.json')) return { n: 1, status: 'blocked', tree: 'abc', checks: [] }
+      return null
+    })
+    assert.equal(checked[0].result.status, 'blocked')
+    assert.ok(checked[1].blocked)
+    const missing = await simulate({ ...config, step, tasks }, () => assert.fail())
+    assert.ok(missing.every(t => t.blocked))
+  }
+})
+
+test('dokumenty i pusty przegląd uruchamiają po jednym recenzencie, regresja dwóch', async () => {
+  for (const step of ['documents', 'review']) {
+    let count = 0
+    await simulate({ ...config, step }, async (_, opts) => {
+      assert.equal(opts.model, 'opus')
+      count++
+      return { findings: [], blocked: [] }
+    })
+    assert.equal(count, 1)
+  }
+  const fixes = await simulate({ ...config, step: 'review' }, async (_, opts) =>
+    opts.schema ? { findings: ['usterka'], blocked: [] } : 'naprawiono')
+  assert.equal(fixes.fixes, 'naprawiono')
+  const incomplete = await simulate({ ...config, step: 'review' }, async () => ({ findings: [], blocked: ['brak diffu'] }))
+  assert.deepEqual(incomplete.stop.gaps, ['brak diffu'])
+  await assert.rejects(simulate({ ...config, step: 'review' }, async () => null))
+})
+
+const empty = { findings: [], decisions: [], skipped: [], blocked: [] }
+const finding = { skill: 'polish', text: 'skróć', files: ['app.js'] }
+const green = { blocked: [], warnings: [], gaps: [] }
+
+test('mały finish bez wyników pomija podział, scalanie, zmiany i testy etapu', async () => {
+  const calls = []
+  const result = await simulate({ ...config, step: 'finish', small: true }, async (_, opts) => {
+    calls.push(opts.label)
+    return empty
+  })
+  assert.equal(result.stop, null)
+  assert.equal(calls.length, 2)
+  assert.equal(result.checklist.length, 2)
+  const blocked = await simulate({ ...config, step: 'finish', small: true }, async () =>
+    ({ ...empty, blocked: ['brak dostępu'] }))
+  assert.deepEqual(blocked.stop.gaps, ['brak dostępu'])
+})
+
+test('wspólny podział polish i clarify, scalanie tylko kilku raportów i ponowna kontrola', async () => {
+  for (const count of [1, 2]) {
+    const calls = []
+    const result = await simulate({ ...config, step: 'finish' }, async (prompt, opts) => {
+      assert.ok(prompt.includes(config.context) && prompt.includes(config.plan))
+      calls.push(opts)
+      const keys = opts.schema.properties
+      if (keys.tasks) return { tasks: [{ focus: 'A', files: ['app.js'] }, { focus: 'B', files: ['foo.js'] }] }
+      if (keys.gaps) return green
+      if (keys.applied) return { ...empty, applied: [{ ...finding, file: 'app.js', line: 1 }], testCommand: 'npm test' }
+      if (opts.label.includes('shape') || (count === 1 && opts.label.endsWith(' · B'))) return empty
+      return { ...empty, findings: [finding] }
+    })
+    assert.equal(result.stop, null)
+    assert.equal(result.applied.length, 1)
+    assert.equal(calls.filter(c => c.schema.properties.tasks).length, 2)
+    assert.equal(calls.filter(c => c.schema.properties.findings && !c.schema.properties.blocked).length, count - 1)
+    assert.equal(calls.find(c => c.schema.properties.applied).model, 'sonnet')
+    assert.equal(calls.filter(c => c.schema.properties.gaps).length, 1)
+  }
+})
+
+test('pełne testy są osobnym krokiem po przeglądzie', async () => {
+  const result = await simulate({ ...config, step: 'tests' }, async (prompt, opts) => {
+    assert.ok(prompt.includes(config.context) && prompt.includes(config.plan))
+    assert.equal(opts.model, 'sonnet')
+    return green
+  })
+  assert.equal(result.stop, null)
+  assert.equal(result.checklist.length, 1)
+})

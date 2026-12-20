@@ -1,0 +1,313 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, join, relative, resolve } from 'node:path'
+import { roles } from './agent.mjs'
+import { schedule } from './waves.mjs'
+import { complete, criteria, documentsOnly, fillRootShas, textChecks } from './plan.mjs'
+import { assertHead, assertSnapshot, beginMerge, clean, cleanup, commit, createWorktree, git, inDir, matchesSnapshot, mergeHead, paths, stage } from './git.mjs'
+
+const [, , action, path, ...args] = process.argv
+const root = git('rev-parse', '--show-toplevel')
+process.chdir(root)
+const branch = git('branch', '--show-current')
+if (!branch) throw new Error('Odłączony HEAD')
+const plan = relative(root, resolve(path)).replaceAll('\\', '/')
+const slug = basename(plan, '.md')
+if (!/^plans\/[^/]+\.md$/.test(plan) || !slug || slug === '.' || slug === '..') throw new Error('Podaj plans/<slug>.md')
+const common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
+const dir = join(common, 'exec-plan-codex', branch, slug)
+const file = join(dir, 'state.json')
+const existing = existsSync(file)
+const head = () => git('rev-parse', 'HEAD')
+
+function prepare(host, phaseModel, phaseEffort, reviewModel, reviewEffort, base, ...options) {
+  const agents = roles(host, phaseModel, phaseEffort, reviewModel, reviewEffort)
+  if (!base || base === branch || base === 'origin/' + branch) throw new Error('Podaj inną bazę')
+  const baseSha = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}')
+  const mergeBase = git('merge-base', baseSha, 'HEAD')
+  const integrations = new Set(options.filter(arg => /^integrate:\d+$/.test(arg)))
+  const waves = schedule(readFileSync(plan, 'utf8'), options.filter(arg => !integrations.has(arg)))
+  if (!waves.length) throw new Error('Brak faz do wykonania')
+  for (const wave of waves) {
+    for (const p of wave) {
+      p.note = join(dir, 'phase-' + p.n + '.md')
+      p.step = 'phase'
+      if (wave.length === 1) continue
+      if (integrations.delete('integrate:' + p.n)) p.integrate = true
+      p.branch = branch + '-ep-' + slug + '-p' + p.n
+      git('check-ref-format', '--branch', p.branch)
+      p.dir = join(root, '.claude/worktrees', p.branch)
+      if (existsSync(p.dir) || git('branch', '--list', p.branch)) throw new Error('Zajęty branch lub worktree ' + p.branch)
+      p.step = 'create'
+    }
+  }
+  if (integrations.size) throw new Error('Integracja wymaga fazy w worktree')
+  const start = head()
+  return { host, roles: agents, base, mergeBase, head: start, start, waves, running: false }
+}
+
+function save() {
+  writeFileSync(file + '.tmp', JSON.stringify(state, null, 2))
+  renameSync(file + '.tmp', file)
+}
+
+function currentWave() {
+  return state.waves.find(wave => wave.some(p => p.step !== 'done'))
+}
+
+function next() {
+  if (state.pending) return [['commit', state.pending.message]]
+  if (state.final) return state.final === 'done' ? [] : [['final', state.final]]
+  return currentWave().filter(p => !['done', 'merge', 'cleanup'].includes(p.step))
+    .map(p => [p.n, p.step])
+}
+
+function describe() {
+  return { existing, root, branch, plan, dir, headNow: head(), state, next: next() }
+}
+
+function saveCommit(p, message, local = false) {
+  const here = local ? inDir(p.dir) : git
+  const parent = local ? p.start : state.head
+  const second = !local && p?.dir ? p.tip : undefined
+  assertHead(here, local ? p.branch : branch, parent)
+  let tree
+  if (!p) tree = stage(here)
+  else if (!local && git('ls-files', '--', plan)) tree = stage(here, plan)
+  else tree = here('write-tree')
+  if (!second && tree === here('rev-parse', 'HEAD^{tree}')) {
+    if (p) throw new Error('Brak zmian fazy ' + p.n)
+    save()
+    return
+  }
+  state.pending = { n: p?.n, local, parent, second, tree, message }
+  save()
+  finishCommit()
+}
+
+function finishCommit() {
+  const { n, local } = state.pending
+  const p = state.waves.flat().find(p => p.n === n)
+  const here = local ? inDir(p.dir) : git
+  if (here('branch', '--show-current') !== (local ? p.branch : branch)) throw new Error('Inny branch')
+  const sha = commit(here, state.pending)
+  if (!local) state.head = sha
+  if (p) {
+    if (!p.dir || local) p.tip = sha
+    p.step = local ? 'merge' : p.dir ? 'cleanup' : 'done'
+  }
+  delete state.pending
+  save()
+}
+
+function mergePhase(p) {
+  if (p.step === 'merge') {
+    const conflicts = beginMerge(p.tip)
+    if (conflicts.length || p.integrate) {
+      p.conflicts = conflicts
+      p.step = 'resolve'
+      save()
+      return
+    }
+    p.step = 'merged'
+    p.tree = git('write-tree')
+    save()
+  }
+  if (p.step === 'merged') {
+    if (mergeHead() !== p.tip || git('ls-files', '-u')) throw new Error('Niedokończony lub obcy merge')
+    if (!matchesSnapshot(git, p.tree)) {
+      p.step = 'resolve'
+      p.conflicts ??= []
+      delete p.tree
+      save()
+      return
+    }
+    delete p.tree
+    delete p.phaseReport
+    complete(plan, p, state.head)
+    saveCommit(p, 'Merge ' + git('show', '-s', '--format=%s', p.tip))
+  }
+  if (p.step === 'cleanup') {
+    cleanup(p)
+    p.step = 'done'
+    save()
+  }
+}
+
+// Only the first unfinished phase may move the root branch.
+function advance() {
+  if (state.pending) finishCommit()
+  assertHead(git, branch, state.head)
+  while (currentWave()) {
+    const wave = currentWave()
+    for (const p of wave.filter(p => p.step === 'create')) {
+      createWorktree(p, state.head)
+      p.start = state.head
+      p.step = 'phase'
+      save()
+    }
+    const p = wave.find(p => p.step !== 'done')
+    if (!['merge', 'merged', 'cleanup'].includes(p.step)) return
+    mergePhase(p)
+  }
+  if (state.final) return
+  const files = paths(git('diff', '--name-only', '--no-renames', '-z', state.mergeBase, 'HEAD'))
+  state.final = documentsOnly(files) ? 'documents' : 'finish'
+  fillRootShas(plan, state.waves, state.head)
+  save()
+}
+
+function activePhase(id) {
+  const p = currentWave()?.find(p => p.n === +id)
+  if (!p || state.pending) throw new Error('Niedostępna faza ' + id)
+  return p
+}
+
+function check(id, ...extra) {
+  const p = activePhase(id)
+  if (!['phase', 'verify', 'resolve', 'verify-resolution'].includes(p.step)) throw new Error('Niedostępny krok ' + p.step)
+  const resolution = ['resolve', 'verify-resolution'].includes(p.step)
+  const core = ['diff', resolution ? 'integration' : 'scope', 'done', 'tests']
+  const required = [...core, ...new Set([...(p.required?.slice(core.length) ?? []), ...extra])]
+  if (new Set(extra).size !== extra.length || extra.some(key => core.includes(key) || !/^[\w.-]+$/.test(key)))
+    throw new Error('Podaj różne identyfikatory kontroli')
+  const local = p.dir && !resolution
+  const cwd = local ? p.dir : root
+  const here = local ? inDir(cwd) : git
+  assertHead(here, local ? p.branch : branch, local ? p.start : state.head)
+  if (mergeHead(here) !== (resolution ? p.tip : '')) throw new Error('Nieoczekiwany MERGE_HEAD')
+  if (local && here('status', '--porcelain', '--', plan)) throw new Error('Zmieniono kopię planu')
+  const note = readFileSync(p.note, 'utf8').trim()
+  if (!note) throw new Error('Pusta notatka fazy')
+  const tree = stage(here)
+  const files = paths(here('diff', '--cached', '--name-only', '--no-renames', '-z'))
+  if (!files.length && !resolution) throw new Error('Brak zmian fazy')
+  p.step = resolution ? 'verify-resolution' : 'verify'
+  p.tree = tree
+  p.required = required
+  const packet = join(dir, 'check-' + p.n + '.json')
+  const previous = state.waves.flat().filter(other => other.step === 'done').map(other => other.note)
+  const data = { n: p.n, cwd, branch: local ? p.branch : branch, head: here('rev-parse', 'HEAD'),
+    plan: resolve(plan), criteria: criteria(plan, p.n), note, previous, files, textChecks: textChecks(cwd, files),
+    tree, required, conflicts: p.conflicts, phaseReport: resolution ? p.phaseReport : undefined }
+  writeFileSync(packet, JSON.stringify(data, null, 2))
+  save()
+  return { n: p.n, cwd, tree, packet, required, next: next() }
+}
+
+function verifyReport(p) {
+  if (!p.required) throw new Error('Powtórz check, aby ustalić wymagane kontrole')
+  const input = process.stdin.isTTY ? '' : readFileSync(0, 'utf8').replace(/^\uFEFF/, '').trim()
+  if (!input) throw new Error('Przekaż wynik weryfikatora przez stdin')
+  const report = JSON.parse(input)
+  if (report.n !== p.n || report.tree !== p.tree) throw new Error('Wynik dotyczy innej fazy lub drzewa')
+  if (report.status !== 'pass' || !Array.isArray(report.checks)) throw new Error('Brak pozytywnej weryfikacji')
+  const missing = new Set(p.required)
+  for (const { id, evidence } of report.checks) {
+    if (!missing.delete(id) || typeof evidence !== 'string' || !evidence.trim())
+      throw new Error('Nieprawidłowy wynik kontroli ' + id)
+  }
+  if (missing.size) throw new Error('Brak wyników kontroli: ' + [...missing].join(', '))
+  return report
+}
+
+function accept(id, message) {
+  const p = activePhase(id)
+  if (!['verify', 'verify-resolution'].includes(p.step)) throw new Error('Najpierw check dla fazy ' + id)
+  const resolution = p.step === 'verify-resolution'
+  const local = p.dir && !resolution
+  const here = local ? inDir(p.dir) : git
+  assertHead(here, local ? p.branch : branch, local ? p.start : state.head)
+  assertSnapshot(here, p.tree)
+  const report = verifyReport(p)
+  delete p.required
+  if (resolution) {
+    p.step = 'merged'
+    save()
+    return
+  }
+  delete p.tree
+  if (local) p.phaseReport = report
+  if (!local) complete(plan, p, state.head)
+  saveCommit(p, message || p.name, Boolean(local))
+}
+
+function finalStep(step) {
+  if (state.pending || step !== state.final || !['finish', 'review', 'tests', 'documents'].includes(step))
+    throw new Error('Niedostępny etap końcowy')
+  assertHead(git, branch, state.head)
+  if (mergeHead()) throw new Error('Otwarty merge')
+  if (step === 'review') {
+    state.final = 'tests'
+    save()
+    return
+  }
+  state.final = step === 'finish' ? 'review' : 'done'
+  saveCommit(null, step === 'finish' ? 'Apply finish recommendations' :
+    step === 'documents' ? 'Finalize plan and documents' : 'Apply review fixes')
+}
+
+function recovery() {
+  if (state.pending || !currentWave()) return []
+  return currentWave().filter(p => ['phase', 'verify', 'resolve', 'verify-resolution'].includes(p.step)).map(p => {
+    const cwd = p.conflicts ? root : p.dir || root
+    return { n: p.n, cwd, step: p.step, noteExists: existsSync(p.note),
+      changes: inDir(cwd)('status', '--porcelain'), conflicts: p.conflicts }
+  })
+}
+
+function run() {
+  if (action === 'preview' || action === 'status') return { ...describe(), recovery: existing ? recovery() : [] }
+  if (action === 'decisions') {
+    if (existing || mergeHead() || git('status', '--porcelain', '--', '.', ':(exclude)' + plan))
+      throw new Error('Zapis decyzji wymaga świeżego przebiegu i zmian ograniczonych do planu')
+    if (!git('status', '--porcelain', '--', plan)) return { committed: false }
+    const parent = head()
+    const tree = stage(git, plan)
+    return { committed: true, head: commit(git, { parent, tree, message: 'Record decisions before implementation' }) }
+  }
+  if (action === 'start') {
+    if (existing) throw new Error('Istnieje stan, sprawdź status')
+    clean(git)
+    if (state.waves.some(w => w.length > 1)) git('check-ignore', '-q', '.claude/worktrees/x')
+    mkdirSync(dir, { recursive: true })
+    state.running = true
+    writeFileSync(file, JSON.stringify(state, null, 2), { flag: 'wx' })
+    advance()
+    return describe()
+  }
+  if (action === 'stop') {
+    state.running = false
+    save()
+    return { running: false, next: next() }
+  }
+  if (action === 'resume') {
+    if (args[0] !== 'agents-idle') throw new Error('Najpierw potwierdź brak aktywnych agentów i procesów')
+    state.running = true
+    save()
+    advance()
+    return { ...describe(), recovery: recovery() }
+  }
+  if (!state.running) throw new Error('Wstrzymano przebieg')
+  switch (action) {
+    case 'check': return check(...args)
+    case 'accept': accept(...args); break
+    case 'final': finalStep(...args); break
+    case 'close':
+      if (next().length || head() !== state.head) throw new Error('Wykonanie nieukończone')
+      clean(git)
+    for (const name of ['journal.md', ...state.waves.flat().flatMap(p => ['phase-' + p.n + '.md', 'check-' + p.n + '.json'])]) {
+        const path = join(dir, name)
+        if (existsSync(path)) unlinkSync(path)
+      }
+      unlinkSync(file)
+      return { completed: true, head: head() }
+    default: throw new Error('Nieznana operacja ' + action)
+  }
+  advance()
+  return { head: state.head, next: next(), conflicts: currentWave()?.find(p => p.step === 'resolve')?.conflicts }
+}
+
+if (!existing && !['preview', 'start', 'decisions'].includes(action)) throw new Error('Brak stanu wykonania')
+if (existsSync(join(common, 'exec-plan', branch, slug))) throw new Error('Wznów natywny workflow Claude')
+const state = existing ? JSON.parse(readFileSync(file, 'utf8')) : action === 'decisions' ? null : prepare(...args)
+console.log(JSON.stringify(run(), null, 2))

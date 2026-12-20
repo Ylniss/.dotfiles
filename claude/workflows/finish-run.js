@@ -44,6 +44,11 @@ const MERGE_RESULT = {
   },
   required: ['findings', 'skipped', 'decisions'],
 }
+const ANALYSIS_RESULT = {
+  type: 'object',
+  properties: { ...MERGE_RESULT.properties, blocked: { type: 'array', items: str } },
+  required: [...MERGE_RESULT.required, 'blocked'],
+}
 const APPLY_RESULT = {
   type: 'object',
   properties: {
@@ -127,7 +132,7 @@ class Stop extends Error {
   }
 }
 
-const runInPhase = (prompt, opts) => agent(prompt, { ...opts, phase: where })
+const runInPhase = (prompt, opts) => agent(scope.context ? scope.context + '\n' + prompt : prompt, { ...opts, phase: where })
 
 async function runAgent(step, label, prompt, opts) {
   const result = await runInPhase(prompt, { ...opts, label })
@@ -155,7 +160,7 @@ const repairPrompt = (stepPrompt, previous, check) =>
 const testsCheck = (r, changedFiles) =>
   r.testCommand
     ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
-      `Pełny zestaw to \`${r.testCommand}\`: wyprowadź z niego węższe wywołanie, nie uruchamiaj go w całości. ` +
+      'Zawęź pełny zestaw ' + r.testCommand + ', chyba że repo lub plan wymaga pełnego przebiegu na tym etapie. ' +
       `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
     : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo. ' +
       'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
@@ -206,29 +211,23 @@ const scopeFiles = scope.filesCommand
   ? `całe pliki z \`${scope.filesCommand}\``
   : `pliki z \`${scope.diffCommand} --name-only\` i \`git ls-files --others --exclude-standard\``
 
-const splitPrompt = (skill, splitByCategory) =>
-  `Zaplanuj podział analizy skilla /${skill} na zadania dla równoległych analizatorów. ` +
-  `Przeczytaj ~/.claude/skills/${skill}/SKILL.md i zakres "${scope.desc}" (${scopeFiles}). ` +
-  'Zakres tak mały, że jeden analizator obejmie go dokładnie, to jedno zadanie. Inaczej co najmniej 2: ' +
+const splitPrompt = (step, splitByCategory) =>
+  'Podziel analizę ' + step + ' na zadania. Przeczytaj SKILL.md każdego skilla etapu w ~/.claude/skills i zakres ' + scopeFiles + '. ' +
   (splitByCategory
-    ? 'dziel tylko po kategoriach skilla, a każde zadanie dostaje wszystkie pliki zakresu, bo skill szuka problemów między plikami. '
-    : 'dziel po plikach, po kategoriach skilla albo po obu. ') +
-  'Zadania nie mogą się dublować, a razem mają pokryć cały zakres i wszystkie kategorie skilla. Niczego nie analizuj i nie zmieniaj.'
+    ? 'Dziel po kategoriach. Każde zadanie obejmuje wszystkie pliki. '
+    : 'Dziel po rozłącznych grupach plików. Każda grupa wykonuje wszystkie skille etapu. ') +
+  'Łącznie pokryj każdy plik i każdą kategorię. Mały zakres to jedno zadanie. Tylko podział.'
 
-const analyzePrompt = (skill, task) =>
-  `Uruchom analizę skilla /${skill} dla zakresu "${scope.desc}", ograniczoną do kąta: ${task.focus}\n` +
-  `Pliki:\n${task.files.join('\n')}\n` +
-  'Tylko raport w formacie skilla — niczego nie stosuj i nie pytaj użytkownika. Zwróć pełny tekst raportu.'
+const selection =
+  'Usuń duplikaty, rozstrzygnij Konflikty wg ~/.claude/skills/_shared/report.md i zastosuj regułę wyboru ' + finish.rules +
+  ' Bez edycji i pytań. W findings podaj wybrane wyniki ze skillem bez /, pełnym tekstem raportu z diffem ' +
+  'i wszystkimi zmienianymi plikami względem repo. Uwzględnij też miejsca użycia zmienianych nazw. ' +
+  'W skipped podaj pominięcia z powodem.'
 
-const mergePrompt = (step, analyses) =>
-  `Poniżej raporty analizatorów ${step} dla zakresu "${scope.desc}". Scal je: odrzuć duplikaty i przepuść scaloną listę ` +
-  `przez sekcję Konflikty z ~/.claude/skills/_shared/report.md. Potem wybierz wyniki do zastosowania według reguły: ${finish.rules} ` +
-  'Niczego nie zmieniaj i nie pytaj użytkownika. ' +
-  'W findings podaj każdy wybrany wynik ze skillem bez /, pełną treścią z raportu (nagłówek, pola, blok diff) ' +
-  'i wszystkimi plikami, które zmienia, ze ścieżkami od korzenia repo. Zmiana nazwy lub przeniesienie kodu zmienia też pliki z użyciami — ' +
-  'znajdź je w repo, bo po plikach wyniki trafiają do równoległych agentów stosujących. ' +
-  'W skipped podaj każdy niewybrany wynik ze skillem bez / i powodem.\n\n' +
-  analyses.flatMap(({ skill, reports }) => reports.map((r, i) => `=== /${skill} · analizator ${i + 1} ===\n${r}`)).join('\n\n')
+const analyzePrompt = (step, task) =>
+  'Przeczytaj SKILL.md każdego skilla etapu ' + step + ' w ~/.claude/skills. Przeprowadź analizy dla ' + scope.desc + '. ' +
+  (task ? 'Zakres zadania ' + task.focus + '\n' + task.files.join('\n') + '\n' : 'Cały zakres (' + scopeFiles + '). ') +
+  'Przeczytaj całą treść wymaganą przez każdy skill. Zgłoś niepełny odczyt w blocked. ' + selection
 
 const applyPrompt = (findings, files) =>
   `Zastosuj poniższe wyniki przeglądu dla zakresu "${scope.desc}". ${NO_TESTS} Nie pytaj użytkownika. ` +
@@ -291,29 +290,31 @@ async function applyFindings(step, applyAgent, findings) {
   }
 }
 
-// Workflow agents cannot spawn subagents, so the script fans each skill's analysis out itself.
-async function analyze(skill, splitByCategory) {
-  const step = `/${skill}`
-  const split = await runAgent(step, `${step} podział`, splitPrompt(skill, splitByCategory), { ...SPLIT_AGENT, schema: SPLIT_RESULT })
-
-  log(`${where}: ${step} → ${split.tasks.length} analizatorów`)
-  const reports = await parallel(
-    split.tasks.map((task, i) => () => runInPhase(analyzePrompt(skill, task), { ...reviewAgent, label: `${step} analiza ${i + 1}` })),
-  )
-  if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
-  return { skill, reports }
-}
-
 async function runStage({ skills, applyModel, splitByCategory }) {
-  const step = skills.map(s => `/${s}`).join(' + ')
-  // parallel() would turn a Stop into null and lose its gaps
-  const settled = await Promise.allSettled(skills.map(skill => analyze(skill, splitByCategory)))
-  const failed = settled.find(s => s.status === 'rejected')
-  if (failed) throw failed.reason
-
+  const step = skills.map(s => '/' + s).join(' + ')
+  const tasks = args.small ? [null] : (await runAgent(step, step + ' podział', splitPrompt(step, splitByCategory),
+    { ...SPLIT_AGENT, schema: SPLIT_RESULT })).tasks
+  const reports = await parallel(tasks.map(task => () => runInPhase(analyzePrompt(step, task), {
+    ...reviewAgent, label: step + ' · ' + (task ? task.focus : 'całość'), schema: ANALYSIS_RESULT,
+  })))
+  if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
+  const blocked = reports.flatMap(r => r.blocked)
+  if (blocked.length) throw new Stop(step, blocked)
+  for (const r of reports) {
+    decisions.push(...r.decisions.map(d => ({ where, step, ...d })))
+    skipped.push(...r.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
+  }
+  const selected = reports.filter(r => r.findings.length)
+  const merged = selected.length < 2 ? { findings: selected[0]?.findings ?? [], decisions: [], skipped: [] } :
+    await runAgent(step, step + ' scalenie', 'Scal raporty ' + step + ' dla ' + scope.desc + '. ' + selection + '\n' +
+      JSON.stringify(selected.map(r => r.findings)), { ...reviewAgent, schema: MERGE_RESULT })
+  decisions.push(...merged.decisions.map(d => ({ where, step, ...d })))
+  skipped.push(...merged.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
+  if (!merged.findings.length) {
+    checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
+    return
+  }
   const applyAgent = applyModel ? { ...reviewAgent, model: applyModel } : reviewAgent
-  // The merge carries every finding in full; a lighter apply model drops them on a large scope.
-  const merged = await runAgent(step, `${step} scalenie`, mergePrompt(step, settled.map(s => s.value)), { ...reviewAgent, schema: MERGE_RESULT })
   const firstResult = await applyFindings(step, applyAgent, merged.findings)
   const result = await verifyAndRepair(step, firstResult, applyPrompt(merged.findings), r =>
     r.applied.length
@@ -323,9 +324,9 @@ async function runStage({ skills, applyModel, splitByCategory }) {
         ]
       : [],
   )
-  decisions.push(...[...merged.decisions, ...result.decisions].map(d => ({ where, step, ...d })))
+  decisions.push(...result.decisions.map(d => ({ where, step, ...d })))
   applied.push(...result.applied)
-  skipped.push(...[...merged.skipped, ...result.skipped].filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
+  skipped.push(...result.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))
 }
 
 // A sub-workflow loads by name at call time, so a mid-run edit can break it; a Stop keeps the result.

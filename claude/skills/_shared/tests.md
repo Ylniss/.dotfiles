@@ -1,9 +1,14 @@
 # Build, lint i testy dotknięte zmianą
 
 Czytają go skill phase oraz weryfikatory i agenci naprawczy workflowów
-exec-plan-run, finish-run i tests-run. W trakcie pracy i weryfikacji
-uruchamiaj tylko to, czego dotyczy zmiana. Pełny zestaw przechodzi raz, na
-końcu, w osobnym kroku.
+exec-plan-run, finish-run i tests-run. Domyślnie sprawdzaj to, czego dotyczy
+zmiana, a pełny zestaw na końcu. Jeżeli plan lub repo wymaga więcej,
+np. pełnego zestawu w każdej fazie i po scaleniu fali, wykonaj go też wtedy.
+
+Przy długiej komendzie czekaj na powiadomienie lub po 30–60 s na ten sam
+proces aż do uzyskania kodu wyjścia. Po przerwie odbierz wynik działającej
+komendy. Raportuj komendę, kod wyjścia i tylko liczby potwierdzone dla
+konkretnego zestawu. Ucięty wynik odczytaj we fragmentach.
 
 ## Zawsze: build i lint
 

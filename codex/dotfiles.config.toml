@@ -1,5 +1,6 @@
 model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
+project_doc_max_bytes = 65536
 sandbox_mode = "workspace-write"
 approval_policy = "on-request"
 approvals_reviewer = "auto_review"
@@ -9,3 +10,4 @@ sandbox = "elevated"
 
 [tui]
 status_line = ["model-with-reasoning", "project-name", "git-branch", "context-used", "five-hour-limit", "weekly-limit"]
+recap_2026_seen = true

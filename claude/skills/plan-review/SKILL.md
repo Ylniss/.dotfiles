@@ -3,7 +3,7 @@ name: plan-review
 description: >
   Adwersarialny przegląd zapisanego planu w plans/[slug].md: weryfikuje
   twierdzenia wobec repo, znajduje luki, proponuje alternatywy. Użyj, gdy
-  użytkownik wywołuje "/plan-review [plan]".
+  użytkownik wywołuje "$plan-review [plan]" lub "/plan-review [plan]".
 argument-hint: "[plan]"
 ---
 
@@ -14,6 +14,11 @@ Najpierw raport, potem od razu, bez pytania, zastosuj każdy wynik z
 rekomendacją (`✓`), także taki, który zmienia decyzję projektową planu. Na
 decyzję użytkownika czekają tylko wyniki bez rekomendacji (`✗`). Ten skill
 edytuje plik planu i nic więcej — nigdy nie dotyka kodu.
+
+W Codexie jawne wywołanie `$plan-review` spełnia wymóg zgody na edycję
+z globalnego AGENTS.md. Po raporcie w tej samej turze wykonaj kroki 8 i 9.
+Zgoda obejmuje też sam stempel Reviewed przy braku wyników. Jeśli użytkownik
+poprosił tylko o raport, pomiń wszystkie zapisy, również stempel.
 
 Najlepiej uruchomić w świeżym kontekście — po `/clear` lub kompaktowaniu. Sesja,
 która napisała plan, ma skłonność go zatwierdzać. To rada, nie bramka.
@@ -182,10 +187,12 @@ Zastosowane wyniki wypisz w dwóch grupach:
 Osobno zgłoś każdy `✓`, którego nie dało się zastosować tak, jak opisuje
 raport, z powodem.
 
-Potem lista pytań: każdy wynik `✗`, jedna linia — numer z raportu, krótki
-tytuł, pytanie i opcje. Bez powtarzania pól raportu. Zakończ: "Which to apply,
-or which decision to reverse? (e.g. 2,4 / none)". Brak `✗` — zakończ: "Reverse
-any decision? (e.g. 2,4 / none)".
+Potem wypisz pytania o wyniki `✗`. Na każdy przeznacz jedną linię z numerem
+z raportu, krótkim tytułem, pytaniem i opcjami. Nie powtarzaj pól raportu.
+
+- W Codexie na tym zakończ. Gdy nie ma `✗`, zakończ na podsumowaniu bez pytania.
+- W Claude Code zakończ pytaniem "Which to apply, or which decision to reverse?
+  (e.g. 2,4 / none)". Gdy nie ma `✗`, zapytaj "Reverse any decision? (e.g. 2,4 / none)".
 
 Po odpowiedzi wpleć wybrane wyniki regułami kroku 8. Cofnięta decyzja wraca do
 brzmienia sprzed przeglądu, a jej dopisana odrzucona opcja znika z **Key

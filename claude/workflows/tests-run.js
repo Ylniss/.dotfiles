@@ -41,7 +41,7 @@ class Stop extends Error {
 }
 
 async function runAgent(label, prompt, opts) {
-  const result = await agent(prompt, { ...opts, label, phase: where })
+  const result = await agent(scope.context ? scope.context + '\n' + prompt : prompt, { ...opts, label, phase: where })
   if (!result) throw new Stop([`brak wyniku: ${label}`])
   return result
 }
@@ -58,7 +58,8 @@ const checkPrompt = repair =>
     ? `Przed tą weryfikacją agent naprawczy zgłosił: ${JSON.stringify(repair)}. Pozycję z falseAlarms uznaj za spełnioną tylko wtedy, gdy sam potwierdzisz jej dowód.\n`
     : '') +
   '1. Uruchom pełny build i pełny zestaw testów projektu, komendami z CLAUDE.md, AGENTS.md lub konfiguracji repo — wszystko musi przejść. ' +
-  'To jedyny pełny przebieg w tym runie: niczego nie zawężaj. Repo bez build i testów to nie gap — podaj w warnings, skąd to wiesz. ' +
+  'To końcowy przebieg. Niczego nie zawężaj. Na długi proces czekaj do wyniku przez powiadomienie lub po 30–60 s. ' +
+  'Repo bez build i testów to nie gap — podaj w warnings, skąd to wiesz. ' +
   'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
   'chyba że CLAUDE.md lub AGENTS.md każe nim sprawdzać zmiany. ' +
   `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
