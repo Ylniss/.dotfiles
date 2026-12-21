@@ -16,8 +16,9 @@ Przekaż w `args` pola `roles` z zapisanego stanu, `plan` (ścieżka bezwzględn
 `step` i `tasks`. Ścieżki z ukośnikami `/`. Każde zadanie ma
 `{n, name, cwd, context}` i do kontroli również `packet` (ścieżka z RUN check).
 W `context` podaj zatwierdzony zakres, wymagania planu i repo, ścieżki
-notatek i potrzebne decyzje. Weryfikatorowi podaj też znaczenie dodatkowych
-ID i wyniki prób koordynatora.
+notatek i potrzebne decyzje. Już dla `phase` podaj listę przypadków Done when
+z ID i sposobem sprawdzenia. Przekaż ją bez zmian do `repair` i `verify`,
+dodając weryfikatorowi wyniki prób koordynatora.
 
 - Dla `phase` i `verify` wysyłaj niezależne fazy z `next` osobnymi
   wywołaniami Workflow równolegle, z jednym elementem w `tasks`. Odbieraj
@@ -32,8 +33,9 @@ ID i wyniki prób koordynatora.
   RUN check i `verify`. Obowiązują limity napraw koordynatora.
 - `resolve` zleć tylko dla konfliktu w roocie. Podaj obie intencje i Shared.
   Po RUN check zleć `verify-resolution` w roocie z opisem rozstrzygnięcia.
-  Pakiet zawiera wcześniejszy raport w `phaseReport`. Przy wznowieniu
-  starszego stanu bez raportu przekaż dostępne wyniki z dziennika.
+  Pakiet zawiera wcześniejszy raport w `phaseReport` i różnice `sincePhase`.
+  Przekaż obowiązki Shared na tym scaleniu, także przy identycznym drzewie.
+  Przy wznowieniu bez raportu wykonaj pełną kontrolę.
 
 Pole `blocked`, pusty wynik, status `blocked` lub błąd Workflow oznacza
 nieukończoną pracę. Zachowaj wyniki pozostałych zadań. Uzupełnij dane,

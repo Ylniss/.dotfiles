@@ -189,6 +189,7 @@ function check(id, ...extra) {
   if (!note) throw new Error('Pusta notatka fazy')
   const tree = stage(here)
   const files = paths(here('diff', '--cached', '--name-only', '--no-renames', '-z'))
+  const sincePhase = resolution ? paths(here('diff', '--cached', '--name-only', '--no-renames', '-z', p.tip)) : undefined
   if (!files.length && !resolution) throw new Error('Brak zmian fazy')
   p.step = resolution ? 'verify-resolution' : 'verify'
   p.tree = tree
@@ -197,7 +198,7 @@ function check(id, ...extra) {
   const previous = state.waves.flat().filter(other => other.step === 'done').map(other => other.note)
   const data = { n: p.n, cwd, branch: phaseBranch, head: here('rev-parse', 'HEAD'),
     plan: resolve(plan), criteria: criteria(plan, p.n), note, previous, files, textChecks: textChecks(cwd, files),
-    tree, required, conflicts: p.conflicts, phaseReport: resolution ? p.phaseReport : undefined }
+    tree, required, conflicts: p.conflicts, sincePhase, phaseReport: resolution ? p.phaseReport : undefined }
   writeFileSync(packet, JSON.stringify(data, null, 2))
   save()
   return { n: p.n, cwd, tree, packet, required, next: next() }

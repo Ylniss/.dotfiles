@@ -20,6 +20,10 @@ z `plan/SKILL.md`.
    regeneracji lub testu przed commitem merge'a fazy N, dodaj też
    `integrate:N` w preview i start. Skrypt zatrzyma się wtedy na `resolve`
    nawet po czystym scaleniu.
+   Sam wspólny plik nie wymusza zależności ani `integrate`. Dla każdej fazy
+   odróżnij pracę możliwą w osobnym worktree, obowiązki przed commitem
+   konkretnego scalenia i próby wymagane dopiero po całej fali. Zapisz
+   powód każdego `integrate:N` przy harmonogramie.
 4. Sprawdź dostępność modeli i effortów hosta (w Codexie listą modeli agentów)
    i CLI drugiego dostawcy, jeśli będzie używane. Nie podstawiaj innego modelu
    po cichu. Pokaż harmonogram z branchami, role oraz które zadania i dane
@@ -85,14 +89,20 @@ kontroli ich wyników. Nie wykonuj ręcznych commitów. Uruchamiaj polecenia
 `RUN` kolejno z roota, sprawdzając kod wyjścia i `next`. Przy odmowie
 uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
 
-1. **Implementacja.** Dla wszystkich `[N, "phase"]` uruchom równolegle po
+1. **Implementacja.** Przed zleceniem fazy powiąż każdy warunek Done when
+   z konkretnym testem lub obserwacją. Rozbij złożone kryteria na przypadki,
+   także wyjątki i zachowania, które mają pozostać bez zmian. Nadaj niezależnym
+   wymaganiom ID do `check`. Tę samą krótką listę przekaż wykonawcy i
+   weryfikatorowi. Zachowaj ją w notatce fazy również po naprawach.
+   Dla wszystkich `[N, "phase"]` uruchom równolegle po
    jednym agencie `phase`. Każdy dostaje plan z roota, N, odpowiedni
    `state.waves`, notatki poprzednich fal i własny katalog (`dir` fazy
    lub root). Stosuj reguły Scope, Done when i blokad z `phase/SKILL.md`
    w trybie auto. Zleć samą implementację. Plan pozostaje do odczytu
    także w fazie pojedynczej, chyba że Scope wprost zmienia jego treść.
    Znaczniki, datę, SHA i Decisions log prowadzi skrypt. Testy zleć
-   w kroku 3. Zablokowanej fazy nie zatwierdzaj.
+   w kroku 3. Wykonawca dodaje wymagane testy i wskazuje dla każdego
+   przypadku test, próbę do wykonania lub brak. Zablokowanej fazy nie zatwierdzaj.
 2. **Notatka i kontrola techniczna.** Wykonawca zapisuje w `note` fazy
    zmiany, założenia, braki i na końcu opcjonalną sekcję `## Decisions log`
    z gotowymi wpisami wg skilla plan. Jeśli nie ma dostępu do `note`,
@@ -145,9 +155,16 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    regułami Shared i notatkami fali. Zachowaj obie strony. Zapisz sposób
    rozwiązania do raportu. Uruchom `RUN check P N` w roocie. Dla
    `verify-resolution` użyj dotychczasowego weryfikatora fazy, ogranicz
-   weryfikację do rozstrzygnięcia konfliktu i integracji, po czym wykonaj
-   `RUN accept P N` z raportem na stdin jak w kroku 4. Skrypt sam
-   dokończy merge. Przy czystym merge'u
+   weryfikację do rozstrzygnięcia konfliktu i integracji. W pakiecie
+   `files` opisuje zmiany wobec roota, a `sincePhase` wobec commita fazy.
+   Sprawdź wpływ tych różnic i konfliktów na obie intencje i kryteria.
+   Gdy `tree === phaseReport.tree` i środowisko jest równoważne, weryfikator
+   może wskazać konkretne dowody z `phaseReport` zamiast powtarzać te same
+   kontrole. Zawsze wykonaj kontrole wymagane przez plan lub repo na
+   scalonym drzewie, w tym regenerację i sprawdzenie jej wyniku. Przy braku
+   raportu sprawdź całość. Nadal wymagaj osobnego raportu integracji.
+   Następnie wykonaj `RUN accept P N` z raportem na stdin jak w kroku 4.
+   Skrypt sam dokończy merge. Przy czystym merge'u bez `integrate:N`
    nie ma osobnych agentów scalających ani weryfikujących.
 
 Po scaleniu fali uruchom wymagane testy integracji dokładnie raz na
@@ -171,7 +188,12 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   pracę. Nie wykonuj pozostałych kroków finału.
 - **finish** — dla zmian kodu wykonaj kolejno etapy z `finish/finish.json`
   wg skilli z etapu i `_shared/report.md`. Przy dużym zakresie agent `split`
-  dzieli pracę, w małym rozdziel ją sam. Uwzględnij `splitByCategory`.
+  dzieli pracę, w małym rozdziel ją sam. Przy `splitByCategory` dziel po
+  kategoriach, jeśli każdy analizator może przeczytać cały zakres.
+  Jeśli potrzebujesz grup plików, zamiast mnożyć grupy przez kategorie,
+  połącz powiązane pliki i zleć każdej grupie wszystkie kategorie naraz.
+  Wskaż też sąsiednie moduły do porównania pod kątem duplikacji i podziału
+  odpowiedzialności. Sprawdź pokrycie wszystkich plików i kategorii.
   Zleć analizy agentom `review` równolegle, wyłącznie raport. Po shape
   odśwież diff przed polish i clarify. Przy podziale po plikach zleć oba
   przeglądy razem w każdej grupie. Wymagaj pełnej lektury zgodnie ze
@@ -179,7 +201,11 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   zastosowanie i weryfikację. Jeden raport przetwórz bez agenta scalającego.
   Przy kilku niepustych połącz wyniki wg Konfliktów. Zastosuj regułę
   `rules`. Rozłączne grupy plików można zmieniać równolegle, uwzględniając
-  użycia zmienianych nazw. Dla etapu z applyModel użyj `roles.apply` hosta,
+  użycia zmienianych nazw. Przed zmianą nazwy znajdź odwołania również
+  w testach. Po edycji sprawdź pozostałe użycia starej nazwy w tym zakresie.
+  Gdy odwołania przekraczają granice grup, przydziel całą zmianę jednemu
+  wykonawcy po zakończeniu kolidujących prac.
+  Dla etapu z applyModel użyj `roles.apply` hosta,
   dla pozostałych `review`. Zweryfikuj zastosowane wyniki i testy dotknięte
   zmianami przed kolejnym etapem. Po wszystkim `RUN final P finish`.
 - **review** — świeży agent `review` szuka regresji z konkretnym scenariuszem

@@ -90,6 +90,27 @@ test('mały finish bez wyników pomija podział, scalanie, zmiany i testy etapu'
   assert.deepEqual(blocked.stop.gaps, ['brak dostępu'])
 })
 
+test('shape łączy kategorie w grupach plików, zachowuje podział dla całego zakresu', async () => {
+  for (const count of [1, 10]) {
+    const groups = Array.from({ length: count }, (_, i) => [i + '.js', i + '.test.js'])
+    const analyses = []
+    const result = await simulate({ ...config, step: 'finish' }, async (prompt, opts) => {
+      if (opts.schema.properties.tasks) return { tasks: groups.flatMap(files => [
+        { focus: 'K1', files }, { focus: 'K2', files: [...files].reverse() },
+      ]) }
+      if (opts.label.includes('shape')) analyses.push(prompt)
+      return empty
+    })
+    assert.equal(result.stop, null)
+    assert.equal(analyses.length, count === 1 ? 2 : count)
+    for (const files of groups) {
+      for (const category of ['K1', 'K2']) {
+        assert.equal(analyses.filter(p => p.includes(category) && files.every(f => p.split('\n').includes(f))).length, 1)
+      }
+    }
+  }
+})
+
 test('wspólny podział polish i clarify, scalanie tylko kilku raportów i ponowna kontrola', async () => {
   for (const count of [1, 2]) {
     const calls = []

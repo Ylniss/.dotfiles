@@ -35,14 +35,16 @@ const common =
 
 const implement =
   'Przeczytaj ~/.claude/skills/phase/SKILL.md. Wykonaj tylko implementację zgodnie ze Scope, Done when i regułami blokad w trybie auto. ' +
+  'Dla każdego ID z context i każdego warunku Done when wskaż w notatce test lub obserwację, która go sprawdzi. Dodaj brakujące wymagane testy. Zaznacz braki i próby do wykonania. ' +
   'Uruchom wymagane formatowanie. Testy wykona niezależny weryfikator. Zwróć treść notatki fazy, założenia, braki i decyzje z uzasadnieniem i alternatywą. '
 
 const verify =
   'Bez edycji. Odczytaj wskazany plik JSON kontroli, wymagania planu i reguły repo. W podanym cwd sam przeczytaj git diff --cached i zmienione pliki. ' +
   (step === 'verify-resolution'
-    ? 'Wykorzystaj phaseReport z pakietu. Sprawdź tylko rozstrzygnięcie, zachowanie obu intencji i integrację. Dla done sprawdź kryteria dotknięte scaleniem. '
+    ? 'Sprawdź rozstrzygnięcie, obie intencje i integrację. sincePhase to różnice względem fazy. Gdy tree === phaseReport.tree i środowisko jest równoważne, przywołaj już potwierdzone dowody z phaseReport. ' +
+      'Powtórz zawsze kontrole wymagane na scaleniu. Przy zmianach sprawdź wpływ sincePhase na kryteria i testy. Bez phaseReport wykonaj pełną kontrolę. '
     : 'Sprawdź każdy punkt Scope i Done when oraz podane kryteria. ') +
-  'Uruchom wymagany build, lint i testy wg ~/.claude/skills/_shared/tests.md. Plan i repo mogą wymagać pełnego zestawu na tym etapie. ' +
+  'Uruchom wymagany build, lint i testy wg ~/.claude/skills/_shared/tests.md. Tylko przy identycznym drzewie integracji uwzględnij opisane wyżej wyjątki. Plan i repo mogą wymagać pełnego zestawu na tym etapie. ' +
   'Na długą komendę czekaj do wyniku, korzystaj z powiadomienia lub oczekuj po 30–60 s na ten sam proces. ' +
   'Zwróć n i tree z pakietu. Dla każdego id z required podaj osobno dowód, konkretne lokalizacje diffu, wyniki kryteriów i kody wyjścia komend. ' +
   'Oznacz dowody dostarczone przez koordynatora. Brak wyniku lub niepełne pokrycie oznacza blocked, stwierdzony błąd oznacza fail. '

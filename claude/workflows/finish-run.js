@@ -214,7 +214,8 @@ const scopeFiles = scope.filesCommand
 const splitPrompt = (step, splitByCategory) =>
   'Podziel analizę ' + step + ' na zadania. Przeczytaj SKILL.md każdego skilla etapu w ~/.claude/skills i zakres ' + scopeFiles + '. ' +
   (splitByCategory
-    ? 'Dziel po kategoriach. Każde zadanie obejmuje wszystkie pliki. '
+    ? 'Gdy jeden analizator może przeczytać cały zakres, dziel po kategoriach obejmujących wszystkie pliki. ' +
+      'Gdy zakres wymaga grup plików, dziel po powiązanych modułach. Każda grupa sprawdza wszystkie kategorie, także duplikację i granice z sąsiednimi modułami. '
     : 'Dziel po rozłącznych grupach plików. Każda grupa wykonuje wszystkie skille etapu. ') +
   'Łącznie pokryj każdy plik i każdą kategorię. Mały zakres to jedno zadanie. Tylko podział.'
 
@@ -236,6 +237,7 @@ const applyPrompt = (findings, files) =>
       'Wynik, który wymaga zmiany innego pliku, zostaw w całości niezastosowany i podaj w outside tylko numer N z jego nagłówka ' +
       '=== N · /skill ===, nie numer z treści wyniku, bez wpisu w skipped. '
     : '') +
+  'Przed zmianą nazwy znajdź wszystkie odwołania, także w testach. Po edycji sprawdź każde pozostałe użycie starej nazwy w tym zakresie. ' +
   'W applied podaj każdy zastosowany wynik ze skillem bez /, plikiem i linią zmiany, w skipped każdy pominięty ze skillem bez / i powodem.\n\n' +
   findings.map((f, i) => `=== ${i + 1} · /${f.skill} ===\n${f.text}`).join('\n\n')
 
@@ -290,11 +292,24 @@ async function applyFindings(step, applyAgent, findings) {
   }
 }
 
+function combineCategoryTasks(tasks) {
+  const groups = new Map()
+  for (const { focus, files } of tasks) {
+    const key = JSON.stringify([...files].sort())
+    const group = groups.get(key)
+    if (group) group.focus += ' + ' + focus
+    else groups.set(key, { focus, files })
+  }
+  // A single shared file set is an intentional category split across the whole scope.
+  return groups.size === 1 ? tasks : [...groups.values()]
+}
+
 async function runStage({ skills, applyModel, splitByCategory }) {
   const step = skills.map(s => '/' + s).join(' + ')
   const tasks = args.small ? [null] : (await runAgent(step, step + ' podział', splitPrompt(step, splitByCategory),
     { ...SPLIT_AGENT, schema: SPLIT_RESULT })).tasks
-  const reports = await parallel(tasks.map(task => () => runInPhase(analyzePrompt(step, task), {
+  const analyses = splitByCategory && !args.small ? combineCategoryTasks(tasks) : tasks
+  const reports = await parallel(analyses.map(task => () => runInPhase(analyzePrompt(step, task), {
     ...reviewAgent, label: step + ' · ' + (task ? task.focus : 'całość'), schema: ANALYSIS_RESULT,
   })))
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
