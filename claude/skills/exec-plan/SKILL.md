@@ -38,11 +38,7 @@ Wznawiaj z zapisanym hostem, modelami i bazą. Przy dwóch parach Claude
 w Claude Code użyj [natywnego Workflow](references/workflow.md).
 W Codexie i w trybie mieszanym uruchamiaj subagentów równolegle dla
 niezależnych faz, niezależnej weryfikacji, analiz i rozłącznych poprawek.
-
-Wyjątek dla starego stanu w `exec-plan/<branch>/<slug>/` w katalogu wspólnym.
-Tylko w Claude Code z obiema parami Claude użyj wtedy [wznowienia starego
-Workflow](references/claude.md). W innym trybie lub przy obu stanach zatrzymaj
-się. Nie uruchamiaj dwóch koordynatorów dla tego samego planu.
+Nie uruchamiaj dwóch koordynatorów dla tego samego planu.
 
 Pliki pomocnicze rozwiązuj względem katalogu tego skilla, skille siostrzane
 względem katalogu nadrzędnego. Odwołania do `~/.claude/skills` w ich treści

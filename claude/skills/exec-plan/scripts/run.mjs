@@ -62,8 +62,17 @@ function next() {
     .map(p => [p.n, p.step])
 }
 
+function progress() {
+  const current = currentWave()
+  const phases = state.waves.flatMap(wave => wave.map(p => {
+    const status = p.step === 'done' ? 'done · ' + p.tip.slice(0, 7) : wave === current ? p.step : 'czeka'
+    return 'F' + p.n + ' · ' + p.name + ' · ' + status
+  }))
+  return state.final ? [...phases, 'Finał · ' + state.final] : phases
+}
+
 function describe() {
-  return { existing, root, branch, plan, dir, headNow: head(), state, next: next() }
+  return { existing, root, branch, plan, dir, headNow: head(), state, next: next(), progress: progress() }
 }
 
 function saveCommit(p, message, local = false) {
@@ -201,7 +210,7 @@ function check(id, ...extra) {
     tree, required, conflicts: p.conflicts, sincePhase, phaseReport: resolution ? p.phaseReport : undefined }
   writeFileSync(packet, JSON.stringify(data, null, 2))
   save()
-  return { n: p.n, cwd, tree, packet, required, next: next() }
+  return { n: p.n, cwd, tree, packet, required, next: next(), progress: progress() }
 }
 
 function verifyReport(p) {
@@ -312,10 +321,10 @@ function run() {
     default: throw new Error('Nieznana operacja ' + action)
   }
   advance()
-  return { head: state.head, next: next(), conflicts: currentWave()?.find(p => p.step === 'resolve')?.conflicts }
+  return { head: state.head, next: next(), progress: progress(),
+    conflicts: currentWave()?.find(p => p.step === 'resolve')?.conflicts }
 }
 
 if (!existing && !['preview', 'start', 'decisions'].includes(action)) throw new Error('Brak stanu wykonania')
-if (existsSync(join(common, 'exec-plan', branch, slug))) throw new Error('Wznów natywny workflow Claude')
 const state = existing ? JSON.parse(readFileSync(stateFile, 'utf8')) : action === 'decisions' ? null : prepare(...args)
 console.log(JSON.stringify(run(), null, 2))

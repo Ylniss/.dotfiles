@@ -30,13 +30,15 @@ function options(role) {
 
 const common =
   'Wykonaj tylko przydzielony krok. Używaj jawnego katalogu każdej komendy i bezwzględnych ścieżek edycji. ' +
-  'Bez delegowania, pytań do użytkownika, zmian indeksu, commitów i zmian planu. ' +
-  'Zgłoś blokadę, gdy wymagana jest decyzja użytkownika. Nie zakładaj jego zgody. '
+  'Pliki zmieniaj narzędziami edycji, powłoki używaj tylko do zmian hurtowych. ' +
+  'Logi i pliki tymczasowe nazywaj unikalnie, z numerem fazy lub nazwą kroku i losowym dopiskiem: równolegli agenci dzielą katalog tymczasowy. ' +
+  'Bez delegowania, pytań do użytkownika, zmian indeksu i commitów. Plan tylko do odczytu, chyba że Scope fazy wprost zmienia jego treść. ' +
+  'Wybory rozstrzygaj wg własnej rekomendacji i podaj je z odrzuconymi opcjami. Wyboru, który wykracza poza zlecony zakres, nie wdrażaj: ' +
+  'opisz opcje i rekomendację w wyniku. Blokadę zgłoś tylko wtedy, gdy kroku nie da się wykonać. '
 
 const implement =
-  'Przeczytaj ~/.claude/skills/phase/SKILL.md. Wykonaj tylko implementację zgodnie ze Scope, Done when i regułami blokad w trybie auto. ' +
-  'Dla każdego ID z context i każdego warunku Done when wskaż w notatce test lub obserwację, która go sprawdzi. Dodaj brakujące wymagane testy. Zaznacz braki i próby do wykonania. ' +
-  'Uruchom wymagane formatowanie. Testy wykona niezależny weryfikator. Zwróć treść notatki fazy, założenia, braki i decyzje z uzasadnieniem i alternatywą. '
+  'Przeczytaj ~/.claude/skills/phase/SKILL.md i wykonaj fazę n z planu w trybie delegowanym, w katalogu cwd. ' +
+  'Lista przypadków do sprawdzenia z ID jest w context. Zwróć treść notatki fazy. '
 
 const verify =
   'Bez edycji. Odczytaj wskazany plik JSON kontroli, wymagania planu i reguły repo. W podanym cwd sam przeczytaj git diff --cached i zmienione pliki. ' +
@@ -47,10 +49,16 @@ const verify =
   'Uruchom wymagany build, lint i testy wg ~/.claude/skills/_shared/tests.md. Tylko przy identycznym drzewie integracji uwzględnij opisane wyżej wyjątki. Plan i repo mogą wymagać pełnego zestawu na tym etapie. ' +
   'Na długą komendę czekaj do wyniku, korzystaj z powiadomienia lub oczekuj po 30–60 s na ten sam proces. ' +
   'Zwróć n i tree z pakietu. Dla każdego id z required podaj osobno dowód, konkretne lokalizacje diffu, wyniki kryteriów i kody wyjścia komend. ' +
-  'Oznacz dowody dostarczone przez koordynatora. Brak wyniku lub niepełne pokrycie oznacza blocked, stwierdzony błąd oznacza fail. '
+  'W dowodzie tests podaj katalog, wynik git write-tree i liczby testów z własnego przebiegu. ' +
+  'Oznacz dowody dostarczone przez koordynatora. Brak wyniku lub niepełne pokrycie oznacza blocked, stwierdzony błąd oznacza fail. ' +
+  'Podejrzenie błędu, którego nie zbadałeś, wyklucza pass: zbadaj je albo zwróć blocked z jego opisem. '
+
+const supplement = missing =>
+  'Poprzedni weryfikator pominął pozycje ' + missing.join(', ') + '. Sprawdź je sam. ' +
+  'Pozostałe przejmij z previous po wyrywkowym potwierdzeniu i zwróć komplet. '
 
 async function dispatch(task) {
-  const { n, name, cwd, context, packet } = task
+  const { n, name, cwd, context, packet, required } = task
   const checking = step === 'verify' || step === 'verify-resolution'
   const prompt = {
     phase: implement,
@@ -59,14 +67,21 @@ async function dispatch(task) {
     verify,
     'verify-resolution': verify,
   }[step]
-  if (!prompt || (checking && !packet)) throw new Error('Niekompletne zadanie fazy')
+  if (!prompt || (checking && !(packet && required))) throw new Error('Niekompletne zadanie fazy')
   const label = 'F' + n + ' · ' + name + ' · ' + step
   const work = { ...options(checking ? 'check' : 'phase'), label, phase: 'F' + n + ' · ' + name }
   if (checking) work.schema = verification
-  const input = { n, cwd, plan, packet, context }
+  const input = { n, cwd, plan, packet, required, context }
   const result = await agent(common + prompt + JSON.stringify(input), work)
   if (!result || (checking && result.n !== n)) throw new Error('Brak wyniku dla ' + label)
-  return { n, result }
+  if (!checking || result.status !== 'pass') return { n, result }
+  const missing = required.filter(id => !result.checks.some(check => check.id === id))
+  if (!missing.length) return { n, result }
+  log(label + ' → uzupełnienie: ' + missing.join(', '))
+  const completed = await agent(common + prompt + supplement(missing) + JSON.stringify({ ...input, previous: result }),
+    { ...work, label: label + ' · uzupełnienie' })
+  if (!completed || completed.n !== n) throw new Error('Brak wyniku dla ' + label)
+  return { n, result: completed }
 }
 
 if (tasks) {
@@ -97,15 +112,17 @@ if (step === 'documents') {
     'Zastosuj zatwierdzone poprawki dokumentacji. Wykonaj wymagane testy dokumentacji i podaj wyniki lub blokadę.', 'Przegląd dokumentów')
 }
 if (step !== 'review') throw new Error('Nieznany krok finału')
-const report = await review('Wykonaj code review pod kątem regresji. Tylko raport. Podaj plik, linię i konkretny scenariusz każdego błędu. Braki w pokryciu podaj w blocked.',
+const list = { type: 'array', items: str }
+const report = await review('Wykonaj code review pod kątem regresji. Tylko raport. Podaj plik, linię i konkretny scenariusz każdego błędu. ' +
+  'W blocked podaj tylko części zmian, których nie dało się przejrzeć. Braki pokrycia testami i to, czego ten krok nie może sprawdzić, podaj w warnings.',
   'Przegląd regresji', {
     type: 'object',
-    properties: { findings: { type: 'array', items: str }, blocked: { type: 'array', items: str } },
-    required: ['findings', 'blocked'],
+    properties: { findings: list, blocked: list, warnings: list },
+    required: ['findings', 'blocked', 'warnings'],
   })
 if (report.blocked.length) return { stop: { where, step, gaps: report.blocked }, ...report }
 if (!report.findings.length) return report
 const fixes = await review('Spróbuj obalić każde zgłoszenie. Napraw potwierdzone błędy, dodaj testy regresji. ' +
-  'Uzasadnij każde odrzucenie i podaj wyniki napraw lub blokadę. Pełne testy wykona kolejny krok.\n' +
+  'Uzasadnij każde odrzucenie i podaj wyniki napraw, podjęte decyzje lub blokadę. Pełne testy wykona kolejny krok.\n' +
   JSON.stringify(report.findings), 'Weryfikacja i naprawa regresji')
 return { ...report, fixes }

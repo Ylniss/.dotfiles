@@ -5,7 +5,7 @@
       "sol": "gpt-6.2-sol",
       "luna": "gpt-6-luna"
     },
-    "check": ["luna", "low"],
+    "check": ["luna", "medium"],
     "split": ["sol", "medium"],
     "apply": "sol"
   },
@@ -16,7 +16,7 @@
       "opus": "opus",
       "fable": "fable"
     },
-    "check": ["sonnet", "low"],
+    "check": ["sonnet", "medium"],
     "split": ["sonnet", "medium"],
     "apply": "sonnet"
   }

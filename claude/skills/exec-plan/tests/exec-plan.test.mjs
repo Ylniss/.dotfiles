@@ -111,17 +111,6 @@ function repo(t, ignored = false) {
   return { root, git, run, write, reports }
 }
 
-test('nie przejmuje stanu natywnego Claude', t => {
-  const { root, run } = repo(t)
-  const old = join(root, '.git/exec-plan/feature/test/test')
-  mkdirSync(old, { recursive: true })
-  writeFileSync(join(old, 'running'), '')
-  assert.throws(() => run('preview', ...args), /natywny workflow Claude/)
-  assert.throws(() => run('start', ...args), /natywny workflow Claude/)
-  assert.ok(existsSync(join(old, 'running')))
-  assert.ok(!existsSync(join(root, '.git/exec-plan-codex')))
-})
-
 test('tylko dokumenty, bez pomijania kodu i plików konfiguracji', () => {
   assert.ok(documentsOnly(['plans/test.md', 'morze.txt']))
   assert.ok(!documentsOnly(['guide.md', 'app.ts']))
@@ -186,6 +175,8 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
   assert.throws(() => run('start', ...args))
   const [a, b] = state.waves[0]
   assert.deepEqual(run('status').next, [[1, 'phase'], [2, 'phase']])
+  assert.deepEqual(run('status').progress,
+    ['F1 · A · phase', 'F2 · B · phase', 'F3 · C · czeka', 'F4 · D · czeka', 'F5 · E · czeka'])
   assert.throws(() => run('check', '3'))
   for (const p of [b, a]) {
     assert.equal(git('-C', p.dir, 'rev-parse', 'HEAD'), state.start)
@@ -216,9 +207,14 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
   assert.throws(() => run('accept', '2'), /Najpierw check/)
   write('shared.txt', 'A\nB\n')
   run('check', '2')
-  assert.deepEqual(run('accept', '2').next, [[3, 'phase'], [4, 'phase']])
+  const merged = run('accept', '2')
+  assert.deepEqual(merged.next, [[3, 'phase'], [4, 'phase']])
   assert.equal(git('show', 'HEAD:shared.txt'), 'A\nB')
-  const [c, d] = run('status').state.waves[1]
+  const [first, [c, d]] = run('status').state.waves
+  assert.deepEqual(merged.progress, [
+    ...first.map(p => 'F' + p.n + ' · ' + p.name + ' · done · ' + p.tip.slice(0, 7)),
+    'F3 · C · phase', 'F4 · D · phase', 'F5 · E · czeka',
+  ])
   assert.equal(c.start, d.start)
   assert.equal(c.start, git('rev-parse', 'HEAD'))
   for (const p of [c, d]) {
@@ -324,7 +320,9 @@ test('ignorowany plan, blokada brudnego startu, zmiana po weryfikacji, finał ko
   const tip = git('rev-parse', '--short', 'HEAD')
   assert.ok(readFileSync(join(root, plan), 'utf8').includes(' — ' + tip))
   assert.equal(git('ls-files', '--', plan), '')
-  assert.deepEqual(run('final', 'finish').next, [['final', 'review']])
+  const finished = run('final', 'finish')
+  assert.deepEqual(finished.next, [['final', 'review']])
+  assert.deepEqual(finished.progress, ['F1 · A · done · ' + tip, 'Finał · review'])
   assert.equal(git('rev-parse', '--short', 'HEAD'), tip)
   run('final', 'review')
   write('code.js', 'const x = 2\n')

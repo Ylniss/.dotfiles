@@ -35,12 +35,29 @@ test('niezależne fazy ruszają równolegle, blokada nie gubi drugiego wyniku', 
   assert.deepEqual(result[1], { n: 2, result: 'notatka' })
 })
 
+test('niepełny raport pass dostaje jedno uzupełnienie brakujących ID', async () => {
+  const check = id => ({ id, evidence: 'dowód ' + id })
+  const prompts = []
+  const [{ result }] = await simulate({
+    ...config, step: 'verify',
+    tasks: [{ ...tasks[0], packet: '/git/check-1.json', required: ['diff', 'scope', 'tests'] }],
+  }, async prompt => {
+    prompts.push(prompt)
+    const ids = prompts.length === 1 ? ['tests'] : ['diff', 'scope', 'tests']
+    return { n: 1, status: 'pass', tree: 'abc', checks: ids.map(check) }
+  })
+  assert.equal(prompts.length, 2)
+  assert.ok(prompts[0].includes('"required":["diff","scope","tests"]'))
+  assert.match(prompts[1], /pominął pozycje diff, scope\./)
+  assert.equal(result.checks.length, 3)
+})
+
 test('kontrola fazy i integracji, brak pakietu i przerwany agent', async () => {
   for (const step of ['verify', 'verify-resolution']) {
-    const input = tasks.map(t => ({ ...t, packet: '/git/check-' + t.n + '.json' }))
+    const input = tasks.map(t => ({ ...t, packet: '/git/check-' + t.n + '.json', required: ['diff'] }))
     const checked = await simulate({ ...config, step, tasks: input }, async (prompt, opts) => {
       assert.equal(opts.model, 'sonnet')
-      assert.equal(opts.effort, 'low')
+      assert.equal(opts.effort, 'medium')
       assert.ok(opts.schema.required.includes('checks'))
       if (prompt.includes('/git/check-1.json')) return { n: 1, status: 'blocked', tree: 'abc', checks: [] }
       return null
@@ -58,21 +75,24 @@ test('dokumenty i pusty przegląd uruchamiają po jednym recenzencie, regresja d
     await simulate({ ...config, step }, async (_, opts) => {
       assert.equal(opts.model, 'opus')
       count++
-      return { findings: [], blocked: [] }
+      return { findings: [], blocked: [], warnings: [] }
     })
     assert.equal(count, 1)
     await assert.rejects(simulate({ ...config, step }, async () => null), /Brak wyniku: Przegląd/)
   }
-  const fixes = await simulate({ ...config, step: 'review' }, async (_, opts) =>
-    opts.schema ? { findings: ['usterka'], blocked: [] } : 'naprawiono')
+  const found = { findings: ['usterka'], blocked: [], warnings: ['brak testu okna'] }
+  const fixes = await simulate({ ...config, step: 'review' }, async (_, opts) => opts.schema ? found : 'naprawiono')
   assert.equal(fixes.fixes, 'naprawiono')
-  const incomplete = await simulate({ ...config, step: 'review' }, async () => ({ findings: [], blocked: ['brak diffu'] }))
+  assert.equal(fixes.stop, undefined)
+  assert.deepEqual(fixes.warnings, found.warnings)
+  const incomplete = await simulate({ ...config, step: 'review' }, async () =>
+    ({ findings: [], blocked: ['brak diffu'], warnings: [] }))
   assert.deepEqual(incomplete.stop.gaps, ['brak diffu'])
-  await assert.rejects(simulate({ ...config, step: 'review' }, async (_, opts) =>
-    opts.schema ? { findings: ['usterka'], blocked: [] } : null), /Brak wyniku: Weryfikacja i naprawa/)
+  await assert.rejects(simulate({ ...config, step: 'review' }, async (_, opts) => opts.schema ? found : null),
+    /Brak wyniku: Weryfikacja i naprawa/)
 })
 
-const empty = { findings: [], decisions: [], skipped: [], blocked: [] }
+const empty = { findings: [], decisions: [], skipped: [], blocked: [], warnings: [] }
 const finding = { skill: 'polish', text: 'skróć', files: ['app.js'] }
 const green = { blocked: [], warnings: [], gaps: [] }
 
@@ -88,6 +108,10 @@ test('mały finish bez wyników pomija podział, scalanie, zmiany i testy etapu'
   const blocked = await simulate({ ...config, step: 'finish', small: true }, async () =>
     ({ ...empty, blocked: ['brak dostępu'] }))
   assert.deepEqual(blocked.stop.gaps, ['brak dostępu'])
+  const warned = await simulate({ ...config, step: 'finish', small: true }, async () =>
+    ({ ...empty, warnings: ['Context7 niedostępny'] }))
+  assert.equal(warned.stop, null)
+  assert.equal(warned.checklist.filter(c => c.warnings.includes('Context7 niedostępny')).length, 2)
 })
 
 test('shape łączy kategorie w grupach plików, zachowuje podział dla całego zakresu', async () => {

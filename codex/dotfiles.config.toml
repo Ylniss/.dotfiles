@@ -11,3 +11,6 @@ sandbox = "elevated"
 [tui]
 status_line = ["model-with-reasoning", "project-name", "git-branch", "context-used", "five-hour-limit", "weekly-limit"]
 recap_2026_seen = true
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp/oauth"

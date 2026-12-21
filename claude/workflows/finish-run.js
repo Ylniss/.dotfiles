@@ -46,8 +46,12 @@ const MERGE_RESULT = {
 }
 const ANALYSIS_RESULT = {
   type: 'object',
-  properties: { ...MERGE_RESULT.properties, blocked: { type: 'array', items: str } },
-  required: [...MERGE_RESULT.required, 'blocked'],
+  properties: {
+    ...MERGE_RESULT.properties,
+    blocked: { type: 'array', items: str, description: 'Treść objęta przeglądem, której nie dało się przeczytać' },
+    warnings: { type: 'array', items: str, description: 'Pominięta treść spoza przeglądu i niedostępne narzędzia zewnętrzne, z powodem' },
+  },
+  required: [...MERGE_RESULT.required, 'blocked', 'warnings'],
 }
 const APPLY_RESULT = {
   type: 'object',
@@ -228,7 +232,9 @@ const selection =
 const analyzePrompt = (step, task) =>
   'Przeczytaj SKILL.md każdego skilla etapu ' + step + ' w ~/.claude/skills. Przeprowadź analizy dla ' + scope.desc + '. ' +
   (task ? 'Zakres zadania ' + task.focus + '\n' + task.files.join('\n') + '\n' : 'Cały zakres (' + scopeFiles + '). ') +
-  'Przeczytaj całą treść wymaganą przez każdy skill. Zgłoś niepełny odczyt w blocked. ' + selection
+  'Przeczytaj całą treść wymaganą przez każdy skill. W blocked zgłoś tylko treść objętą przeglądem, której nie dało się przeczytać. ' +
+  'Pominiętą treść spoza przeglądu (np. niezmienioną część dużego pliku przy przeglądzie diffu) i niedostępne narzędzie zewnętrzne ' +
+  'zgłoś w warnings z tym, czego przez to nie sprawdzono. ' + selection
 
 const applyPrompt = (findings, files) =>
   `Zastosuj poniższe wyniki przeglądu dla zakresu "${scope.desc}". ${NO_TESTS} Nie pytaj użytkownika. ` +
@@ -315,6 +321,8 @@ async function runStage({ skills, applyModel, splitByCategory }) {
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
   const blocked = reports.flatMap(r => r.blocked)
   if (blocked.length) throw new Stop(step, blocked)
+  const warnings = reports.flatMap(r => r.warnings)
+  if (warnings.length) checklist.push({ where, step: step + ' analiza', round: 1, gaps: [], warnings })
   function collectDecisionsAndSkipped(report) {
     decisions.push(...report.decisions.map(d => ({ where, step, ...d })))
     skipped.push(...report.skipped.filter(s => s.worthUserDecision).map(s => ({ where, ...s })))

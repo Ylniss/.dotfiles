@@ -41,6 +41,22 @@ z `plan/SKILL.md`.
    i notatki do raportu także po wznowieniu. Dopisuj krótkie wyniki,
    decyzje, naprawy i blokady. Skrypt zapisuje kolejność i SHA.
 
+## Po starcie
+
+Po `RUN start` przebieg nie potrzebuje użytkownika. Nie zadawaj pytań i nie
+czekaj na odpowiedź, poza wątpliwością przy wznowieniu po przerwie. Każdy
+wybór, także zgłoszony przez agenta, rozstrzygnij wg rekomendacji i zapisz
+od razu w notatce właściwej fazy jako wpis ⚠ z odrzuconymi opcjami,
+a w finale w dzienniku. Wybór wykraczający poza plan (rozszerzenie zakresu,
+odstępstwo od Key decision, przyjęte ograniczenie) odnotuj osobno do raportu.
+
+Prośba o uprawnienie też angażuje użytkownika. Nie zmieniaj plików skilli ani
+skryptów Workflow, nie uruchamiaj Workflow z własnego skryptu i nie zapisuj
+poza repo, `dir` i katalogiem tymczasowym sesji.
+
+Każda odpowiedź RUN zawiera `progress`: fazy z krokiem i commitem oraz krok
+finału. Pokaż go użytkownikowi przy każdym zleceniu.
+
 ## Delegowanie
 
 W Claude Code z obiema parami Claude wszystkie zlecenia prowadź wg
@@ -61,6 +77,8 @@ Każdy agent dostaje jeden krok, zatwierdzony zakres, katalog, reguły repo,
 ścieżki skilli i potrzebne wyniki. Bez kolejnego delegowania, pytań do
 użytkownika i zmian w Git. Zwraca wykonane zmiany,
 dowody z komend, decyzje z uzasadnieniem i alternatywą lub konkretną blokadę.
+Blokadą jest tylko krok niewykonalny, nie potrzeba decyzji. Równolegli agenci
+dzielą katalog tymczasowy: wymagaj unikalnych nazw logów i plików roboczych.
 
 - **Dostawca hosta.** Uruchom natywnego subagenta. W Codexie użyj świeżego
   kontekstu (`fork_turns="none"` przy jawnych parametrach). W mieszanym Claude Code
@@ -97,27 +115,26 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    Dla wszystkich `[N, "phase"]` uruchom równolegle po
    jednym agencie `phase`. Każdy dostaje plan z roota, N, odpowiedni
    `state.waves`, notatki poprzednich fal i własny katalog (`dir` fazy
-   lub root). Stosuj reguły Scope, Done when i blokad z `phase/SKILL.md`
-   w trybie auto. Zleć samą implementację. Plan pozostaje do odczytu
-   także w fazie pojedynczej, chyba że Scope wprost zmienia jego treść.
-   Znaczniki, datę, SHA i Decisions log prowadzi skrypt. Testy zleć
-   w kroku 3. Wykonawca dodaje wymagane testy i wskazuje dla każdego
-   przypadku test, próbę do wykonania lub brak. Zablokowanej fazy nie zatwierdzaj.
+   lub root). Zleć pracę w trybie delegowanym z `phase/SKILL.md`, także
+   w fazie pojedynczej: implementacja z testami dotkniętymi zmianą, plan
+   do odczytu. Znaczniki, datę, SHA i Decisions log prowadzi skrypt. Pełne
+   testy zleć w kroku 3. Fazom jednej fali przydziel rozłączne zakresy
+   numerów decyzji. Zablokowanej fazy nie zatwierdzaj.
 2. **Notatka i kontrola techniczna.** Wykonawca zapisuje w `note` fazy
    zmiany, założenia, braki i na końcu opcjonalną sekcję `## Decisions log`
    z gotowymi wpisami wg skilla plan. Jeśli nie ma dostępu do `note`,
    zapisujesz ją z jego odpowiedzi. Jest to jedyny zapis poza przydzielonym
-   katalogiem. Każdą nową zgodę lub decyzję użytkownika zapisz od razu
-   w notatce odpowiedniej fazy. Jeśli wymagany jest wybór użytkownika,
-   kontynuuj w tym czasie prace niezależne. Przed `RUN check P N [ID...]`
+   katalogiem. Wybory zgłoszone w notatce rozstrzygnij wg sekcji Po starcie,
+   zanim zlecisz kontrolę. Przed `RUN check P N [ID...]`
    wyklucz obce zmiany, bo polecenie dodaje je do indeksu. Podaj dodatkowe
    unikalne ID dla niezależnych wymagań, np. `A8 B4 gui`. Przy kolejnej
    kontroli tego kroku zachowaj te same ID. Skrypt sprawdza branch, HEAD
    i `git diff --cached --check`. Zwraca `tree`, `required` i ścieżkę
    `packet` do osobnego pliku kontroli. Nie kopiuj pakietu do dziennika.
 3. **Jedna niezależna weryfikacja.** Dla `verify` przekaż agentowi `check`
-   ścieżkę `packet`, reguły repo, ogólne wymagania planu, wymagane komendy
-   i znaczenie ID. Dodaj istotne decyzje, zgody i dowody z prób koordynatora.
+   ścieżkę `packet`, wszystkie ID z `required`, reguły repo, ogólne wymagania
+   planu, wymagane komendy i znaczenie ID. Dodaj istotne decyzje, zgody
+   i dowody z prób koordynatora.
    Pakiet zawiera cwd, plan, kryteria, notatkę, ścieżki poprzednich notatek,
    pliki i wyniki `textChecks` (kodowanie, BOM, wiersze, LF). Czytaj właściwe
    fragmenty, bez pobierania całego dziennika. Ucięte dane odczytaj partiami.
@@ -130,15 +147,18 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
 
    Wymagaj od weryfikatora pojedynczego JSON
    `{n, tree, status, checks: [{id, evidence}]}`. Numer fazy i pełne drzewo
-   z pakietu. Status `pass` tylko przy komplecie, `fail` dla błędu,
-   `blocked` dla blokady lub niepełnego sprawdzenia. Po jednym konkretnym
-   dowodzie tekstowym dla każdego ID z `required`. Dla `diff` wskaż miejsca
-   samodzielnie przeczytane w zmianach, dla `scope` zakres, dla `done` wynik
-   każdego kryterium Done when, dla `tests` komendy i kody wyjścia lub
-   uzasadniony brak testów. Przy rozstrzygnięciu `integration` zastępuje
-   `scope`. Oznacz osobno dowody koordynatora i własne obserwacje.
+   z pakietu. Status `pass` tylko przy komplecie i bez niezbadanego
+   podejrzenia błędu, `fail` dla błędu, `blocked` dla blokady lub niepełnego
+   sprawdzenia. Po jednym konkretnym dowodzie tekstowym dla każdego ID
+   z `required`. Dla `diff` wskaż miejsca samodzielnie przeczytane
+   w zmianach, dla `scope` zakres, dla `done` wynik każdego kryterium
+   Done when, dla `tests` komendy i kody wyjścia z katalogiem, drzewem
+   i liczbami testów własnego przebiegu lub uzasadniony brak testów. Przy
+   rozstrzygnięciu `integration` zastępuje `scope`. Oznacz osobno dowody
+   koordynatora i własne obserwacje.
 4. **Zatwierdzenie wyniku.** Sprawdź dowody. Ogólne GREEN, sam wynik testów
-   lub brakujące kryteria wymagają uzupełnienia przed akceptacją. Braków
+   lub brakujące kryteria wymagają uzupełnienia przed akceptacją. Katalog,
+   drzewo i liczby testów z dowodu `tests` porównaj z drzewem fazy. Braków
    nie dopisuj za weryfikatora. Przekaż kompletny raport `pass` jako JSON
    na stdin UTF-8 bez interpolacji do `RUN accept P N "<krótki opis commita>"`.
    Skrypt odrzuca złą fazę, drzewo, niekompletne ID i zmiany po
@@ -176,7 +196,8 @@ nie ma scalenia i ponownego testu fali, chyba że plan go wymaga.
 ## Finał
 
 `next` wskazuje `["final", krok]`. Sprawdź cały zakres od `state.mergeBase`,
-także niezacommitowane i nowe pliki. Skrypt uzupełnił SHA faz pojedynczych.
+także niezacommitowane i nowe pliki. Skrypt uzupełnił SHA faz pojedynczych
+w planie: ta zmiana celowo czeka bez commita na commit finału.
 Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
 
 - **documents** — gdy zakres zawiera tylko dokumenty, wykonaj jeden wspólny
@@ -197,7 +218,9 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   Zleć analizy agentom `review` równolegle, wyłącznie raport. Po shape
   odśwież diff przed polish i clarify. Przy podziale po plikach zleć oba
   przeglądy razem w każdej grupie. Wymagaj pełnej lektury zgodnie ze
-  skillem i zgłoszenia każdej luki. Dla pustych raportów pomiń scalanie,
+  skillem i zgłoszenia każdej luki. Krok zatrzymuje tylko nieprzeczytana
+  treść objęta przeglądem. Pominięta treść spoza przeglądu i niedostępne
+  narzędzie zewnętrzne to ostrzeżenia do raportu. Dla pustych raportów pomiń scalanie,
   zastosowanie i weryfikację. Jeden raport przetwórz bez agenta scalającego.
   Przy kilku niepustych połącz wyniki wg Konfliktów. Zastosuj regułę
   `rules`. Rozłączne grupy plików można zmieniać równolegle, uwzględniając
@@ -210,7 +233,8 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   zmianami przed kolejnym etapem. Po wszystkim `RUN final P finish`.
 - **review** — świeży agent `review` szuka regresji z konkretnym scenariuszem
   i lokalizacją. Tylko gdy są znaleziska, drugi agent `review` próbuje je
-  obalić, naprawia potwierdzone i uzasadnia odrzucenia. `RUN final P review`.
+  obalić, naprawia potwierdzone i uzasadnia odrzucenia. Braki pokrycia
+  testami nie wstrzymują naprawy: trafiają do ostrzeżeń. `RUN final P review`.
 - **tests** — agent `check` uruchamia pełny build i testy. Brak testów
   uzasadnij. Po sukcesie `RUN final P tests` zapisuje ewentualne poprawki.
 
@@ -218,9 +242,13 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
 
 - Po błędzie zleć naprawę właściwemu wykonawcy. Nie osłabiaj testów.
   Po zmianie powtórz `check` i weryfikację dotkniętej fazy lub odpowiednią
-  kontrolę finału. Maksymalnie trzy naprawy kroku. Brak postępu, brak
-  wyniku lub blokada → wstrzymaj nowe zadania, odbierz bieżące wyniki,
-  zapisz przyczynę i `RUN stop P`. Zachowaj pracę i zgłoś komendę wznowienia.
+  kontrolę finału. Maksymalnie trzy naprawy kroku po nieudanej kontroli.
+  Poprawka wynikająca z rozstrzygniętego wyboru nie liczy się do limitu.
+  W zleceniu naprawy wskaż, które kontrole i pomiary trzeba powtórzyć.
+  Brak postępu, brak wyniku lub blokada → wstrzymaj nowe zadania, odbierz
+  bieżące wyniki, zapisz przyczynę i `RUN stop P`. Zachowaj pracę i zgłoś
+  komendę wznowienia. Zanim uznasz blokadę za trwałą, usuń jej przyczynę
+  w zleceniu (zawęź zakres, dodaj brakujące dane) i powtórz krok.
 - **Po każdej przerwie, również po „kontynuuj”**, najpierw `RUN status P`.
   Porównaj stan, `recovery`, dziennik, zmiany i notatki z listą agentów
   hosta (w Codexie `list_agents`) oraz uruchomionych procesów CLI. Zapisuj
@@ -239,6 +267,8 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   Przy częściowej pracy kontynuuj na zastanym stanie.
 - Po pustym `next` zebrane wyniki zachowaj do raportu i wywołaj `RUN close P`.
   Skrypt sprawdza czyste drzewo i usuwa tylko własne pliki stanu i notatki.
-  Podaj stan, fale i modele, konflikty M1…, decyzje A1…, pominięcia B1…,
+  Raport zacznij od wyborów wykraczających poza plan, podjętych bez
+  użytkownika (P1…): co wybrano, odrzucone opcje i jak to cofnąć. Potem
+  podaj stan, fale i modele, konflikty M1…, decyzje A1…, pominięcia B1…,
   odrzucenia C1…, naprawy D1…, checklistę z rundami, testy i ostrzeżenia,
   założenia faz oraz `git log --oneline <state.start>..HEAD`.

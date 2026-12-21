@@ -3,15 +3,15 @@ name: phase
 description: >
   Wykonuje jedną fazę zapisanego planu z plans/[slug].md, od bramki zarysu
   do bramki przeglądu. Użyj, gdy użytkownik wywołuje "/phase [plan] [N] [auto]".
-argument-hint: "[plan] [N] [auto] [worktree <katalog> <notatka>]"
+argument-hint: "[plan] [N] [auto]"
 ---
 
 # Phase
 
 Wykonaj jedną fazę planu ze skilla plan. Dwie bramki: zarys przed kodem,
 przegląd po weryfikacji. Argument `auto` wyłącza bramki i pytania — patrz
-sekcja Tryb auto. Argument `worktree` każe pracować we wskazanym katalogu i
-nie zapisywać planu — patrz sekcja Tryb worktree.
+sekcja Tryb auto. Wykonawca fazy z /exec-plan pracuje wg sekcji Tryb
+delegowany.
 
 ## Twarde reguły
 
@@ -22,8 +22,8 @@ nie zapisywać planu — patrz sekcja Tryb worktree.
    Żadnej zmiany z listy wyników przed zatwierdzeniem na bramce przeglądu.
 3. **Plik planu jest kanoniczny.** Każdą zmianę stanu (faza done/blocked,
    podjęte decyzje) zapisuj do pliku planu wg reguł aktualizacji ze skilla plan.
-   Plik i rzeczywistość nigdy nie mogą się rozjechać. W trybie worktree plan
-   zapisuje wywołujący.
+   Plik i rzeczywistość nigdy nie mogą się rozjechać. W trybie delegowanym
+   plan zapisuje wywołujący.
 4. **Zielona bramka.** Build, lint i testy dotknięte zmianą przechodzą przed
    bramką przeglądu. Nigdy nie zgłaszaj fazy jako gotowej na czerwono.
 5. **Nigdy nie commituj.** Ten skill nie robi `git commit` i nie pyta o commit.
@@ -117,29 +117,41 @@ Każde miejsce, w którym zwykle pytasz, rozstrzygnij wg własnej rekomendacji.
 Decyzję, którą użytkownik mógłby podjąć inaczej, zapisz w Decisions log jako
 wpis ⚠ wg skilla plan.
 
-## Tryb worktree
+## Tryb delegowany
 
-Włącza go wywołujący,
-zawsze razem z `auto`: po `auto` podaje `worktree`, bezwzględną ścieżkę
-katalogu roboczego i bezwzględną ścieżkę pliku notatki, a plan podaje ścieżką
-bezwzględną do pliku w głównym katalogu repo. Każda z tych ścieżek jest w
-cudzysłowie. Reszta przebiegu jak w trybie auto, poza:
+Włącza go /exec-plan w zleceniu dla wykonawcy fazy. Wywołujący podaje plan
+ścieżką bezwzględną do pliku w głównym katalogu repo, N, katalog roboczy
+(root repo albo worktree fazy), listę przypadków do sprawdzenia z ID i,
+jeśli wykonawca ma do niej dostęp, ścieżkę notatki. Reszta przebiegu jak w
+trybie auto, poza:
 
-- **Katalog roboczy.** Czytaj, zmieniaj, buduj i testuj tylko w katalogu
-  roboczym. `HEAD`, `git status` i diff fazy to stan katalogu roboczego, nie
-  głównego katalogu repo.
+- **Katalog roboczy.** Czytaj i zmieniaj tylko w katalogu roboczym. `HEAD`,
+  `git status` i diff fazy to stan tego katalogu. Bez zmian indeksu i
+  commitów.
 - **Plan tylko do odczytu.** Czytaj plan z podanej ścieżki. Nie zapisuj go ani
-  jego kopii w katalogu roboczym: znaczników faz, Last updated i Decisions log
-  nie dotykasz. Zapisze je wywołujący po zmergowaniu fazy.
+  jego kopii w katalogu roboczym: znaczniki faz, Last updated i Decisions log
+  prowadzi wywołujący. Wyjątek: Scope fazy wprost zmienia treść planu.
+- **Decyzje.** Wybory rozstrzygaj wg własnej rekomendacji i zapisz w notatce
+  jako wpis ⚠ z odrzuconymi opcjami. Wyboru, który wykracza poza Scope lub
+  Touches fazy albo zmienia Key decision, nie wdrażaj: opisz w notatce opcje i
+  rekomendację, rozstrzygnie go wywołujący. Decyzja nie jest powodem blokady.
 - **Krok 3:** faza niewykonalna jak zaplanowano → nie oznaczaj jej `[!]`,
   napisz notatkę i zakończ, zgłaszając blokadę z powodem.
-- **Brak czegoś od fazy równoległej.** Inne fazy pracują w tym samym czasie we
-  własnych katalogach i ich zmian tu nie ma. Gdy potrzebujesz czegoś, co ma
-  dać jedna z nich, przyjmij założenie, zapisz je jako decyzję ⚠ i idź dalej.
-  Gdy bez tego nie da się skończyć fazy, zgłoś blokadę.
+- **Brak czegoś od fazy równoległej.** Inne fazy mogą pracować w tym samym
+  czasie we własnych katalogach i ich zmian tu nie ma. Gdy potrzebujesz
+  czegoś, co ma dać jedna z nich, przyjmij założenie, zapisz je jako decyzję
+  ⚠ i idź dalej. Gdy bez tego nie da się skończyć fazy, zgłoś blokadę.
+- **Krok 4:** uruchom build, lint i testy dotknięte zmianą oraz formatowanie
+  wymagane przez repo. Pełny zestaw uruchamia niezależny weryfikator. Dodaj
+  testy wymagane przez fazę. Dla każdego warunku "Done when" i każdego
+  przypadku z listy wywołującego wskaż test lub obserwację, która go sprawdzi.
 - **Krok 6:** zamiast aktualizować plan zapisz notatkę pod podaną ścieżką
-  (jedyny zapis poza katalogiem roboczym) i zgłoś wynik. Notatka zawiera:
+  (jedyny zapis poza katalogiem roboczym), a bez ścieżki zwróć jej treść.
+  Notatka zawiera:
   - co faza zmieniła: pliki i jedna linia na zagadnienie,
+  - dla każdego przypadku: test, próbę do wykonania albo brak,
   - co założyła o pracy innych faz,
   - czego potrzebowała, a czego nie miała,
-  - wpisy do Decisions log w formacie skilla plan, gotowe do wklejenia.
+  - wybory poza zakresem fazy: opcje i rekomendacja,
+  - na końcu, gdy są, sekcję `## Decisions log` z wpisami w formacie skilla
+    plan, gotowymi do wklejenia.

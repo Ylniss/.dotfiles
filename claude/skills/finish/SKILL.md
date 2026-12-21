@@ -62,8 +62,9 @@ Z wyniku workflowu:
 - **Stan:** wszystkie etapy gotowe albo zatrzymany — na którym etapie, z
   jakimi brakami. Przy stopie dodaj: zmiany leżą niezacommitowane do
   przejrzenia.
-- **Ostrzeżenia** (`warnings` z `checklist`): czego weryfikator nie mógł
-  sprawdzić przez środowisko i dlaczego. Pomiń, gdy brak.
+- **Ostrzeżenia** (`warnings` z `checklist`): czego analizator lub
+  weryfikator nie mógł sprawdzić (pominięta treść spoza przeglądu,
+  niedostępne narzędzie, środowisko) i dlaczego. Pomiń, gdy brak.
 - **Naprawy** (`repairs`): etap, runda, przyczyna, co zmieniono, fałszywe
   alarmy i czego nie naprawiono — C1, C2... Pomiń, gdy brak.
 - **Zastosowane** (`applied`): per skill, z plikiem i linią.
