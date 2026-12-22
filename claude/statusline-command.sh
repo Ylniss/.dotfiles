@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Claude Code status line — model, context, project, rate limits
 
 # One value per line — robust against Windows jq.exe (CRLF) and avoids
 # whitespace-IFS collapsing of consecutive empty TSV fields.
@@ -32,7 +31,10 @@ RST=$'[0m'
 
 # --- Directory
 # In a repo: just the repo root name. Otherwise: full path, with $HOME → ~
-if repo_root=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_root" ]; then
+if { IFS= read -r repo_root; IFS= read -r progress_file; } < <(
+    git -C "$cwd" --no-optional-locks rev-parse --path-format=absolute \
+        --show-toplevel --git-path exec-plan-progress 2>/dev/null
+); then
     short_dir="${repo_root##*/}"
 else
     home=$HOME
@@ -97,4 +99,9 @@ if [ -n "$week_pct" ]; then
     suffix=""
     [ -n "$week_reset" ] && suffix=$(fmt_reset "$week_reset")
     emit_section "7d" "$week_int" "$suffix"
+fi
+
+# --- exec-plan progress, written by exec-plan/scripts/run.mjs
+if [ -f "$progress_file" ] && IFS= read -r progress < "$progress_file"; then
+    printf '\n%s' "$progress"
 fi

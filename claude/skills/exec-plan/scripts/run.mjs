@@ -1,5 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve } from 'node:path'
+import {
+  assign, begin, checkRetry, checkSteps, currentWave, enterFinal, interrupt, progress, progressTree,
+  recordFailed, recordResult, registerGroups, repair, returned, summary,
+} from './progress.mjs'
 import { roles } from './agent.mjs'
 import { schedule } from './waves.mjs'
 import { complete, criteria, fillRootShas } from './plan.mjs'
@@ -17,8 +22,12 @@ if (!/^plans\/[^/]+\.md$/.test(plan) || !slug || slug === '.' || slug === '..') 
 const common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
 const dir = join(common, 'exec-plan-codex', branch, slug)
 const stateFile = join(dir, 'state.json')
+const lock = join(dir, 'progress.lock')
 const existing = existsSync(stateFile)
 const head = () => git('rev-parse', 'HEAD')
+const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'))
+const operations = { groups: registerGroups, begin, assign, result: recordResult, repair, returned }
+let state
 
 function prepare(host, phaseModel, phaseEffort, reviewModel, reviewEffort, base, ...options) {
   const agents = roles(host, phaseModel, phaseEffort, reviewModel, reviewEffort)
@@ -43,36 +52,43 @@ function prepare(host, phaseModel, phaseEffort, reviewModel, reviewEffort, base,
   }
   if (integrations.size) throw new Error('Integracja wymaga fazy w worktree')
   const start = head()
-  return { host, roles: agents, base, mergeBase, head: start, start, waves, running: false }
+  return { host, roles: agents, base, mergeBase, head: start, start, waves, running: false, tracking: { sequence: 0 } }
+}
+
+function publish(line) {
+  const session = process.env.EXEC_PLAN_SESSION
+  let file
+  if (state.host === 'claude') file = git('rev-parse', '--path-format=absolute', '--git-path', 'exec-plan-progress')
+  else if (/^[\da-f-]{36}$/.test(session)) file = join(tmpdir(), 'exec-plan-' + session)
+  else return
+  try {
+    if (!line) {
+      rmSync(file, { force: true })
+      return
+    }
+    const temp = file + '.' + process.pid
+    writeFileSync(temp, line + '\n', { flag: 'wx', mode: 0o600 })
+    renameSync(temp, file)
+  } catch (error) {
+    console.error('Pasek postępu: ' + error.message)
+  }
 }
 
 function save() {
   writeFileSync(stateFile + '.tmp', JSON.stringify(state, null, 2))
   renameSync(stateFile + '.tmp', stateFile)
-}
-
-function currentWave() {
-  return state.waves.find(wave => wave.some(p => p.step !== 'done'))
+  if (state.tracking) publish(summary(state))
 }
 
 function next() {
   if (state.pending) return [['commit', state.pending.message]]
   if (state.final) return state.final === 'done' ? [] : [['final', state.final]]
-  return currentWave().filter(p => !['done', 'merge', 'cleanup'].includes(p.step))
+  return currentWave(state).filter(p => !['done', 'merge', 'cleanup'].includes(p.step))
     .map(p => [p.n, p.step])
 }
 
-function progress() {
-  const current = currentWave()
-  const phases = state.waves.flatMap(wave => wave.map(p => {
-    const status = p.step === 'done' ? 'done · ' + p.tip.slice(0, 7) : wave === current ? p.step : 'czeka'
-    return 'F' + p.n + ' · ' + p.name + ' · ' + status
-  }))
-  return state.final ? [...phases, 'Finał · ' + state.final] : phases
-}
-
 function describe() {
-  return { existing, root, branch, plan, dir, headNow: head(), state, next: next(), progress: progress() }
+  return { existing, root, branch, plan, dir, headNow: head(), state, next: next() }
 }
 
 function saveCommit(p, message, local = false) {
@@ -147,8 +163,8 @@ function mergePhase(p) {
 function advance() {
   if (state.pending) finishCommit()
   assertHead(git, branch, state.head)
-  while (currentWave()) {
-    const wave = currentWave()
+  while (currentWave(state)) {
+    const wave = currentWave(state)
     for (const p of wave.filter(p => p.step === 'create')) {
       createWorktree(p, state.head)
       p.start = state.head
@@ -161,14 +177,20 @@ function advance() {
   }
   if (state.final) return
   const files = paths(git('diff', '--name-only', '--no-renames', '-z', state.mergeBase, 'HEAD'))
-  state.final = documentsOnly(files) ? 'documents' : 'finish'
+  enterFinal(state, documentsOnly(files) ? 'documents' : 'finish')
   fillRootShas(plan, state.waves, state.head)
   save()
 }
 
 function activePhase(id) {
-  const p = currentWave()?.find(p => p.n === +id)
+  const p = currentWave(state)?.find(p => p.n === +id)
   if (!p || state.pending) throw new Error('Niedostępna faza ' + id)
+  return p
+}
+
+function checkedPhase(id) {
+  const p = activePhase(id)
+  if (!['verify', 'verify-resolution'].includes(p.step)) throw new Error('Najpierw check dla fazy ' + id)
   return p
 }
 
@@ -180,8 +202,6 @@ function phaseRepo(p, resolution) {
   assertHead(here, phaseBranch, local ? p.start : state.head)
   return { local, cwd, here, phaseBranch }
 }
-
-const checkSteps = ['phase', 'verify', 'resolve', 'verify-resolution']
 
 function check(id, ...extra) {
   const p = activePhase(id)
@@ -201,16 +221,18 @@ function check(id, ...extra) {
   const sincePhase = resolution ? paths(here('diff', '--cached', '--name-only', '--no-renames', '-z', p.tip)) : undefined
   if (!files.length && !resolution) throw new Error('Brak zmian fazy')
   p.step = resolution ? 'verify-resolution' : 'verify'
+  delete p.repairing
+  delete p.agent
   p.tree = tree
   p.required = required
   const packet = join(dir, 'check-' + p.n + '.json')
   const previous = state.waves.flat().filter(other => other.step === 'done').map(other => other.note)
   const data = { n: p.n, cwd, branch: phaseBranch, head: here('rev-parse', 'HEAD'),
     plan: resolve(plan), criteria: criteria(plan, p.n), note, previous, files, textChecks: textChecks(cwd, files),
-    tree, required, conflicts: p.conflicts, sincePhase, phaseReport: resolution ? p.phaseReport : undefined }
+    tree, required, failedTests: p.failedTests, conflicts: p.conflicts, sincePhase, phaseReport: resolution ? p.phaseReport : undefined }
   writeFileSync(packet, JSON.stringify(data, null, 2))
   save()
-  return { n: p.n, cwd, tree, packet, required, next: next(), progress: progress() }
+  return { n: p.n, cwd, tree, packet, required, failedTests: p.failedTests, next: next() }
 }
 
 function verifyReport(p) {
@@ -220,6 +242,7 @@ function verifyReport(p) {
   const report = JSON.parse(input)
   if (report.n !== p.n || report.tree !== p.tree) throw new Error('Wynik dotyczy innej fazy lub drzewa')
   if (report.status !== 'pass' || !Array.isArray(report.checks)) throw new Error('Brak pozytywnej weryfikacji')
+  if (p.failedTests) checkRetry(p.failedTests, report.retried)
   const missing = new Set(p.required)
   for (const { id, evidence } of report.checks) {
     if (!missing.delete(id) || typeof evidence !== 'string' || !evidence.trim())
@@ -230,12 +253,14 @@ function verifyReport(p) {
 }
 
 function accept(id, message) {
-  const p = activePhase(id)
-  if (!['verify', 'verify-resolution'].includes(p.step)) throw new Error('Najpierw check dla fazy ' + id)
+  const p = checkedPhase(id)
+  if (p.repairing) throw new Error('Po naprawie powtórz check')
   const resolution = p.step === 'verify-resolution'
   const { local, here } = phaseRepo(p, resolution)
   assertSnapshot(here, p.tree)
   const report = verifyReport(p)
+  delete p.agent
+  delete p.failedTests
   delete p.required
   if (resolution) {
     p.step = 'merged'
@@ -251,21 +276,23 @@ function accept(id, message) {
 function finalStep(step) {
   if (state.pending || step !== state.final || !['finish', 'review', 'tests', 'documents'].includes(step))
     throw new Error('Niedostępny etap końcowy')
+  if (state.tracking && step !== 'documents' && state.tracking.step !== 'ready')
+    throw new Error('Nierozliczony podetap: ' + state.tracking.step)
   assertHead(git, branch, state.head)
   if (mergeHead()) throw new Error('Otwarty merge')
   if (step === 'review') {
-    state.final = 'tests'
+    enterFinal(state, 'tests')
     save()
     return
   }
-  state.final = step === 'finish' ? 'review' : 'done'
+  enterFinal(state, step === 'finish' ? 'review' : 'done')
   saveCommit(null, step === 'finish' ? 'Apply finish recommendations' :
     step === 'documents' ? 'Finalize plan and documents' : 'Apply review fixes')
 }
 
 function recovery() {
-  if (state.pending || !currentWave()) return []
-  return currentWave().filter(p => checkSteps.includes(p.step)).map(p => {
+  if (state.pending || !currentWave(state)) return []
+  return currentWave(state).filter(p => checkSteps.includes(p.step)).map(p => {
     const cwd = p.conflicts ? root : p.dir || root
     return { n: p.n, cwd, step: p.step, noteExists: existsSync(p.note),
       changes: inDir(cwd)('status', '--porcelain'), conflicts: p.conflicts }
@@ -289,23 +316,40 @@ function run() {
     mkdirSync(dir, { recursive: true })
     state.running = true
     writeFileSync(stateFile, JSON.stringify(state, null, 2), { flag: 'wx' })
+    publish(summary(state))
     advance()
     return describe()
   }
   if (action === 'stop') {
     state.running = false
+    interrupt(state)
     save()
     return { running: false, next: next() }
   }
   if (action === 'resume') {
     if (args[0] !== 'agents-idle') throw new Error('Najpierw potwierdź brak aktywnych agentów i procesów')
+    interrupt(state)
     state.running = true
     save()
     advance()
     return { ...describe(), recovery: recovery() }
   }
   if (!state.running) throw new Error('Wstrzymano przebieg')
+  if (Object.hasOwn(operations, action)) {
+    operations[action](state, ...args)
+    save()
+    return { next: next() }
+  }
   switch (action) {
+    case 'failed': {
+      const [id, ...tests] = args
+      const p = checkedPhase(id)
+      recordFailed(p, tests)
+      p.repairing = true
+      delete p.agent
+      save()
+      return { next: next(), failedTests: p.failedTests }
+    }
     case 'check': return check(...args)
     case 'accept': accept(...args); break
     case 'final': finalStep(...args); break
@@ -313,18 +357,77 @@ function run() {
       if (next().length || head() !== state.head) throw new Error('Wykonanie nieukończone')
       assertClean(git)
       for (const name of ['journal.md', ...state.waves.flat().flatMap(p => ['phase-' + p.n + '.md', 'check-' + p.n + '.json'])]) {
-        const path = join(dir, name)
-        if (existsSync(path)) unlinkSync(path)
+        rmSync(join(dir, name), { force: true })
       }
       unlinkSync(stateFile)
+      if (state.tracking) publish()
       return { completed: true, head: head() }
     default: throw new Error('Nieznana operacja ' + action)
   }
   advance()
-  return { head: state.head, next: next(), progress: progress(),
-    conflicts: currentWave()?.find(p => p.step === 'resolve')?.conflicts }
+  return { head: state.head, next: next(),
+    conflicts: currentWave(state)?.find(p => p.step === 'resolve')?.conflicts }
+}
+
+// Parallel agent.mjs processes update the same state.
+function acquireLock() {
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  const deadline = Date.now() + 10000
+  for (;;) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      return
+    } catch (error) {
+      if (error.code !== 'EEXIST' || Date.now() >= deadline) throw error
+      Atomics.wait(wait, 0, 0, 30)
+    }
+  }
+}
+
+function runWithProgress() {
+  const response = run()
+  if (!state) return response
+  if (action === 'preview' && !existing) state.preview = true
+  const history = progress(state)
+  if (!state.tracking) return { ...response, progress: history }
+  const line = summary(state)
+  if (action === 'status') publish(line)
+  return { execPlan: line, progressTree: progressTree(state), ...response, tracking: state.tracking, progress: history }
 }
 
 if (!existing && !['preview', 'start', 'decisions'].includes(action)) throw new Error('Brak stanu wykonania')
-const state = existing ? JSON.parse(readFileSync(stateFile, 'utf8')) : action === 'decisions' ? null : prepare(...args)
-console.log(JSON.stringify(run(), null, 2))
+if (action === 'watch') {
+  let previous
+  const tick = () => {
+    if (!existsSync(stateFile)) {
+      console.log('Przebieg zamknięty')
+      clearInterval(timer)
+      return
+    }
+    const line = progressTree(readState())
+    if (line === previous) return
+    if (process.stdout.isTTY) console.clear()
+    console.log(line)
+    previous = line
+  }
+  const timer = setInterval(tick, 1000)
+  tick()
+} else {
+  const needsLock = Object.hasOwn(operations, action) || action === 'stop'
+  if (action === 'resume' && args[0] === 'agents-idle') rmSync(lock, { force: true })
+  if (needsLock) acquireLock()
+  try {
+    state = existing ? readState() : action === 'decisions' ? null : prepare(...args)
+    console.log(JSON.stringify(runWithProgress(), null, 2))
+  } catch (error) {
+    if (state?.tracking && action !== 'preview' && (action !== 'start' || !existing) && existsSync(stateFile)) {
+      const saved = readState()
+      const line = 'Błąd ' + action + ' · ' + summary(saved)
+      publish(line)
+      console.error(JSON.stringify({ execPlan: line, progressTree: '[!!] Błąd ' + action + '\n' + progressTree(saved) }, null, 2))
+    }
+    throw error
+  } finally {
+    if (needsLock) unlinkSync(lock)
+  }
+}

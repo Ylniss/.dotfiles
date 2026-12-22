@@ -7,8 +7,9 @@ Nie uruchamiaj drugiego przebiegu.
 
 Zadania zlecaj przez Workflow z `name` równym `exec-plan-run`, nigdy przez
 `script` lub `scriptPath`. Każde wywołanie obsługuje jeden rodzaj pracy
-i dostaje w `args.progress` listę `progress` z ostatniej odpowiedzi RUN:
-Workflow pokazuje ją jako historię przebiegu. Powiedz raz o postępie w
+i dostaje w `args.progressTree` drzewo `progressTree` z ostatniej odpowiedzi
+RUN, a w `args.progress` listę `progress` dla starszych stanów.
+Workflow wyświetla drzewo lub wcześniejszą listę. Powiedz raz o postępie w
 `/workflows`. Zapisz ID i przypisania w dzienniku. Czekaj na powiadomienia.
 Po przerwie sprawdź aktywne Workflow i procesy przed wznowieniem.
 
@@ -17,7 +18,8 @@ Po przerwie sprawdź aktywne Workflow i procesy przed wznowieniem.
 Przekaż w `args` pola `roles` z zapisanego stanu, `plan` (ścieżka bezwzględna),
 `step` i `tasks`. Ścieżki z ukośnikami `/`. Każde zadanie ma
 `{n, name, cwd, context}` i do kontroli również `packet` i `required`
-z RUN check. Workflow sam zleca jedno uzupełnienie, gdy raport `pass` pomija ID.
+z RUN check. Dołącz też `failedTests` z check, jeśli są. Workflow sam zleca
+jedno uzupełnienie, gdy raport `pass` pomija ID.
 W `context` podaj zatwierdzony zakres, wymagania planu i repo, ścieżki
 notatek i potrzebne decyzje. Już dla `phase` podaj listę przypadków Done when
 z ID i sposobem sprawdzenia. Przekaż ją bez zmian do `repair` i `verify`,
@@ -47,13 +49,25 @@ Workflow. Przy trwałej blokadzie zastosuj procedurę stop.
 
 ## Finał
 
-Dla każdego wskazanego przez `next` kroku finału uruchom `exec-plan-run`
-z `args` zawierającymi `roles`, `plan`, `step`, `progress`, `mergeBase` ze
-stanu i `context` z ograniczeniami i zgodą na zakres poprawek. Pomiń `tasks`.
-Dla `finish` dodaj `finish` z `finish/finish.json` i `small` równe true tylko
-gdy jeden analizator może dokładnie przeczytać cały zakres. Workflow
-wykorzystuje `finish-run` oraz, na kroku `tests`, `tests-run`.
-Przy `documents` wystarcza jeden przegląd. Przy `review` agent naprawczy
-rusza tylko dla zgłoszonych regresji. Przed RUN final sprawdź wynik,
-`stop`, `warnings`, diff i wymagane testy. Zachowaj wyniki do raportu. Po pustym
-`next` wykonaj RUN close zgodnie z instrukcją koordynatora.
+Dla każdej uruchomionej grupy z sekcji Grupy finału koordynatora uruchom
+`exec-plan-run` z `args` zawierającymi `roles`, `plan`, `step`, `progress`,
+`mergeBase` ze stanu i `context` z ograniczeniami i zgodą na zakres poprawek.
+Pomiń `tasks`.
+`step` to krok z `next`, np. `finish`. Dodaj `tracking` i tekstowy `token`
+z begin. Niezależne grupy uruchamiaj równolegle, każdą osobno. Po otrzymaniu
+`{token, outcome, result}` sprawdź wynik i od razu wykonaj RUN result.
+Przy błędach testów przekaż także `result.failedTests`, po udanym ponowieniu
+`result.checklist[0].retried`. Nie zaliczaj blokady,
+niepełnego wyniku ani zgłoszeń `outside` jako sukcesu. Poprawki poza grupami
+rozlicz po zakończeniu kolidujących prac.
+
+Dla `finish` dołącz `finish` z `finish/finish.json`. Podział i scalenie
+prowadź wg koordynatora. Do `input` dla analizy wpisz `task: {focus, files}`
+(pomiń dla całości), dla `apply` listę `findings` i przy równoległości
+`files`, dla `verify` listę `applied`. Dla `repair` oraz `apply` w kroku
+`review` przekaż raporty i dokładne usterki w `context`, nie w `input`.
+
+Krok `documents` i stare stany bez `tracking` mają jedno wywołanie na krok,
+bez grup i tokenu. W starym stanie `finish` otrzymuje też `small` równe true,
+gdy jeden analizator może przeczytać cały zakres. Przed RUN final sprawdź
+wynik, `stop`, `warnings` i diff. Zachowaj wyniki do raportu.

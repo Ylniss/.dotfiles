@@ -66,9 +66,8 @@ const APPLY_RESULT = {
     },
     skipped: SKIPPED,
     decisions: DECISIONS,
-    testCommand: { type: 'string', description: 'Komenda build i pełnego zestawu testów; pusta, gdy repo ich nie ma' },
   },
-  required: ['applied', 'skipped', 'decisions', 'testCommand'],
+  required: ['applied', 'skipped', 'decisions'],
 }
 const parallelApplyResult = count => ({
   type: 'object',
@@ -102,7 +101,7 @@ const CHECK_RESULT = {
   properties: {
     gaps: { type: 'array', items: str, description: 'Każdy niespełniony punkt jako osobna pozycja; pusta, gdy wszystko się zgadza' },
     warnings: { type: 'array', items: str, description: 'Punkty, których nie dało się sprawdzić przez środowisko, z powodem' },
-    blocked: { type: 'array', items: str, description: 'Build lub testy, których nie dało się uruchomić przez środowisko, z powodem' },
+    blocked: { type: 'array', items: str, description: 'Poprawki, których nie dało się sprawdzić z braku dostępu, z powodem' },
   },
   required: ['gaps', 'warnings', 'blocked'],
 }
@@ -131,12 +130,14 @@ const repairs = []
 
 class Stop extends Error {
   constructor(step, gaps) {
-    super(`${where} / ${step}`)
+    super(`${where} / ${step}: ${gaps.join(', ')}`)
     this.stop = { where, step, gaps }
   }
 }
 
-const runInPhase = (prompt, opts) => agent(scope.context ? scope.context + '\n' + prompt : prompt, { ...opts, phase: where })
+const NO_TESTS = 'Nie uruchamiaj build ani testów. Wykona je jeden weryfikator dopiero po wszystkich etapach.'
+
+const runInPhase = (prompt, opts) => agent([scope.context, NO_TESTS, prompt].filter(Boolean).join('\n'), { ...opts, phase: where })
 
 async function runAgent(step, label, prompt, opts) {
   const result = await runInPhase(prompt, { ...opts, label })
@@ -144,53 +145,31 @@ async function runAgent(step, label, prompt, opts) {
   return result
 }
 
-const NO_TESTS = 'Nie uruchamiaj build ani testów, nawet jeśli reguły lub skill tak każą — zrobi to weryfikator. W testCommand podaj tylko komendę.'
-
-const LOCKED_OUTPUT =
-  'Gdy build pada, bo plik wyjściowy trzyma działający proces, postąp wg sekcji "Zablokowany plik wyjściowy" w ~/.claude/skills/_shared/tests.md.'
-
 const repairPrompt = (stepPrompt, previous, check) =>
-  'Weryfikacja kroku nie przeszła. Jesteś agentem naprawczym. Drzewo zawiera już zmiany kroku, więc nie zaczynaj od nowa.\n' +
-  'Przy każdej pozycji najpierw ustal przyczynę: kod, środowisko czy fałszywy alarm weryfikatora. Potem usuń przyczynę. ' +
-  'Nie wyłączaj, nie pomijaj i nie osłabiaj testów ani nie zmieniaj zakresu kroku. ' +
-  'Build, lint i testy dotknięte zmianą wg ~/.claude/skills/_shared/tests.md, nie pełny zestaw, uruchamiaj, żeby zbadać problem i sprawdzić naprawę, także gdy zadanie kroku tego zabrania. ' +
-  `Fałszywy alarm zostaw bez zmian i podaj dowód w repair.falseAlarms. ${LOCKED_OUTPUT}\n\n` +
+  'Zmiany kroku są już w plikach. Napraw tylko wykazane braki i nie osłabiaj testów. Fałszywy alarm uzasadnij w repair.falseAlarms.\n' +
   `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}\n` +
   `Blokady środowiska:\n${check.blocked.map(b => `- ${b}`).join('\n') || '- brak'}\n\n` +
   `Wynik kroku:\n${JSON.stringify(previous)}\n\n` +
   'Zwróć pełny zaktualizowany wynik kroku (poprzednie pozycje plus zmiany z naprawy) i raport naprawy w repair.\n\n' +
   `Zadanie kroku:\n${stepPrompt}`
 
-const testsCheck = (r, changedFiles) =>
-  r.testCommand
-    ? `Dobierz build, lint i testy dotknięte zmianami tego kroku (${changedFiles}) wg ~/.claude/skills/_shared/tests.md i uruchom je — muszą przejść. ` +
-      'Zawęź pełny zestaw ' + r.testCommand + ', chyba że repo lub plan wymaga pełnego przebiegu na tym etapie. ' +
-      `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
-    : 'Wykonawca twierdzi, że repo nie ma build ani testów. Sprawdź to w CLAUDE.md, AGENTS.md i konfiguracji repo. ' +
-      'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
-      'chyba że CLAUDE.md lub AGENTS.md każe nim sprawdzać zmiany.'
-
-const checkPrompt = (points, repair) =>
-  'Weryfikacja faktów. Nie zmieniaj żadnych plików i niczego nie naprawiaj. Każdy niespełniony punkt zgłoś jako osobną pozycję gaps. ' +
-  'Build albo testy, których nie da się uruchomić z powodu środowiska (np. brak Dockera dla testów integracyjnych), zgłoś w blocked, nie w warnings: bez nich zmian nie uznajemy za sprawdzone. ' +
-  'Testy, których nie uruchomiono, bo build pada przez kod, to gap, nie blocked. Demona Dockera sprawdzaj przez `docker info --format "{{.ServerVersion}}"`: wersja znaczy, że działa (początek pełnego `docker info` to tylko sekcja Client). ' +
-  'Inny punkt, którego nie da się sprawdzić z powodu środowiska (brak narzędzia, usługi lub demona), zgłoś w warnings, nie w gaps.\n' +
+const checkPrompt = (applied, repair) =>
+  'Sprawdź każdą poprawkę w plikach bez edycji. Niespełnione punkty zgłoś w gaps, brak dostępu w blocked.\n' +
   (repair
     ? `Przed tą weryfikacją agent naprawczy zgłosił: ${JSON.stringify(repair)}. Pozycję z falseAlarms uznaj za spełnioną tylko wtedy, gdy sam potwierdzisz jej dowód.\n`
     : '') +
-  points.map((p, i) => `${i + 1}. ${p}`).join('\n')
+  `Każda pozycja applied jest widoczna w \`${scope.diffCommand}\` (lub w nieśledzonym pliku) w podanym pliku blisko podanej linii: ${JSON.stringify(applied)}`
 
-async function verifyAndRepair(step, firstResult, prompt, pointsFor) {
+async function verifyAndRepair(step, firstResult, prompt) {
   let result = firstResult
   let repair = null
   for (let round = 1; ; round++) {
-    const points = pointsFor(result)
-    if (!points.length) {
+    if (!result.applied.length) {
       checklist.push({ where, step, round, gaps: [], warnings: [] })
       return result
     }
 
-    const check = await runAgent(step, `weryfikacja ${step}`, checkPrompt(points, repair), { ...LIGHT_AGENT, schema: CHECK_RESULT })
+    const check = await runAgent(step, `weryfikacja ${step}`, checkPrompt(result.applied, repair), { ...LIGHT_AGENT, schema: CHECK_RESULT })
     checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
     if (!check.gaps.length && !check.blocked.length) return result
 
@@ -205,12 +184,10 @@ async function verifyAndRepair(step, firstResult, prompt, pointsFor) {
     result = repaired
     repair = report
     repairs.push({ where, step, round, ...report })
-    // Nothing changed, so the next verification would fail the same way.
     if (!report.fixed.length && !report.falseAlarms.length) throw new Stop(step, [...failures, ...report.unresolved])
   }
 }
 
-// A path scope reviews whole files, so its file list cannot come from the diff.
 const scopeFiles = scope.filesCommand
   ? `całe pliki z \`${scope.filesCommand}\``
   : `pliki z \`${scope.diffCommand} --name-only\` i \`git ls-files --others --exclude-standard\``
@@ -237,7 +214,7 @@ const analyzePrompt = (step, task) =>
   'zgłoś w warnings z tym, czego przez to nie sprawdzono. ' + selection
 
 const applyPrompt = (findings, files) =>
-  `Zastosuj poniższe wyniki przeglądu dla zakresu "${scope.desc}". ${NO_TESTS} Nie pytaj użytkownika. ` +
+  `Zastosuj poniższe wyniki przeglądu dla zakresu "${scope.desc}". Nie pytaj użytkownika. ` +
   (files
     ? `Zmieniaj tylko pliki: ${files.join(', ')} — inne pliki zmieniają w tym czasie równolegli agenci. ` +
       'Wynik, który wymaga zmiany innego pliku, zostaw w całości niezastosowany i podaj w outside tylko numer N z jego nagłówka ' +
@@ -294,7 +271,6 @@ async function applyFindings(step, applyAgent, findings) {
     applied: results.flatMap(r => r.applied),
     skipped: results.flatMap(r => r.skipped),
     decisions: results.flatMap(r => r.decisions),
-    testCommand: results.map(r => r.testCommand).find(Boolean) ?? '',
   }
 }
 
@@ -310,12 +286,18 @@ function combineCategoryTasks(tasks) {
   return groups.size === 1 ? tasks : [...groups.values()]
 }
 
-async function runStage({ skills, applyModel, splitByCategory }) {
-  const step = skills.map(s => '/' + s).join(' + ')
-  const tasks = args.small ? [null] : (await runAgent(step, step + ' podział', splitPrompt(step, splitByCategory),
-    { ...SPLIT_AGENT, schema: SPLIT_RESULT })).tasks
-  const analyses = splitByCategory && !args.small ? combineCategoryTasks(tasks) : tasks
-  const reports = await parallel(analyses.map(task => () => runInPhase(analyzePrompt(step, task), {
+const stageName = ({ skills }) => skills.map(s => '/' + s).join(' + ')
+const applierFor = ({ applyModel }) => (applyModel ? { ...reviewAgent, model: applyModel } : reviewAgent)
+
+async function runStage(stage) {
+  const { splitByCategory } = stage
+  const step = stageName(stage)
+  let tasks = [null]
+  if (!args.small) {
+    const split = await runAgent(step, step + ' podział', splitPrompt(step, splitByCategory), { ...SPLIT_AGENT, schema: SPLIT_RESULT })
+    tasks = splitByCategory ? combineCategoryTasks(split.tasks) : split.tasks
+  }
+  const reports = await parallel(tasks.map(task => () => runInPhase(analyzePrompt(step, task), {
     ...reviewAgent, label: step + ' · ' + (task ? task.focus : 'całość'), schema: ANALYSIS_RESULT,
   })))
   if (reports.some(r => !r)) throw new Stop(step, ['analizator nie zwrócił raportu'])
@@ -340,16 +322,8 @@ async function runStage({ skills, applyModel, splitByCategory }) {
     checklist.push({ where, step, round: 1, gaps: [], warnings: [] })
     return
   }
-  const applyAgent = applyModel ? { ...reviewAgent, model: applyModel } : reviewAgent
-  const firstResult = await applyFindings(step, applyAgent, findings)
-  const result = await verifyAndRepair(step, firstResult, applyPrompt(findings), r =>
-    r.applied.length
-      ? [
-          `Każda pozycja applied jest widoczna w \`${scope.diffCommand}\` (lub w nieśledzonym pliku) w podanym pliku blisko podanej linii: ${JSON.stringify(r.applied)}`,
-          testsCheck(r, [...new Set(r.applied.map(a => a.file))].join(', ')),
-        ]
-      : [],
-  )
+  const firstResult = await applyFindings(step, applierFor(stage), findings)
+  const result = await verifyAndRepair(step, firstResult, applyPrompt(findings))
   collectDecisionsAndSkipped(result)
   applied.push(...result.applied)
 }
@@ -365,6 +339,20 @@ async function runFullTests() {
   checklist.push(...result.checklist)
   repairs.push(...result.repairs)
   if (result.stop) throw new Stop(result.stop.step, result.stop.gaps)
+}
+
+// exec-plan runs one group per call and records the result itself.
+if (args.job) {
+  const { step, stage, name, task, findings, files, applied } = args.job
+  const stageConfig = finish.stages.find(s => s.skills.join('+') === stage)
+  const label = [...new Set([stage, step, name])].join(' · ')
+  if (step === stage) return runAgent(stage, label, analyzePrompt(stageName(stageConfig), task),
+    { ...reviewAgent, schema: ANALYSIS_RESULT })
+  if (step === 'apply') return runAgent(stage, label, applyPrompt(findings, files), {
+    ...applierFor(stageConfig), schema: files ? parallelApplyResult(findings.length) : APPLY_RESULT,
+  })
+  if (step === 'verify') return runAgent(stage, label, checkPrompt(applied), { ...LIGHT_AGENT, schema: CHECK_RESULT })
+  throw new Error('Nieznany podetap ' + step)
 }
 
 let stop = null

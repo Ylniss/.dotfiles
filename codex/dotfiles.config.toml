@@ -12,5 +12,13 @@ sandbox = "elevated"
 status_line = ["model-with-reasoning", "project-name", "git-branch", "context-used", "five-hour-limit", "weekly-limit"]
 recap_2026_seen = true
 
+[[hooks.PostToolUse]]
+matcher = "Bash"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = '''node -e "import(url.pathToFileURL(os.homedir()+'/.agents/skills/exec-plan/scripts/hook.mjs'))"'''
+timeout = 5
+
 [mcp_servers.context7]
 url = "https://mcp.context7.com/mcp/oauth"

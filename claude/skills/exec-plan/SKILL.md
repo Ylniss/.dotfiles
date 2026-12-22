@@ -15,7 +15,7 @@ argument-hint: "<model-phase> <effort-phase> <model-review> <effort-review> <pla
 - Mieszane, np. `$exec-plan astra high opus high koszyk main` lub
   `/exec-plan opus high astra low koszyk main`
 
-## 1. Argumenty i wybór wykonania
+## Argumenty i wybór wykonania
 
 Hostem jest bieżąca aplikacja, niezależnie od wybranych modeli. Pierwsza
 para obsługuje implementację i merge, druga finish i code review. Effort
@@ -39,6 +39,12 @@ w Claude Code użyj [natywnego Workflow](references/workflow.md).
 W Codexie i w trybie mieszanym uruchamiaj subagentów równolegle dla
 niezależnych faz, niezależnej weryfikacji, analiz i rozłącznych poprawek.
 Nie uruchamiaj dwóch koordynatorów dla tego samego planu.
+
+Na obu hostach pokazuj drzewo ASCII `progressTree` i przypisuj agentów
+wg sekcji [Postęp](references/coordinator.md#postęp), także po wznowieniu.
+
+Testy prowadź wg sekcji „exec-plan i finish” w
+[tests.md](../_shared/tests.md).
 
 Pliki pomocnicze rozwiązuj względem katalogu tego skilla, skille siostrzane
 względem katalogu nadrzędnego. Odwołania do `~/.claude/skills` w ich treści

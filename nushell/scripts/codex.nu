@@ -11,6 +11,10 @@ const PROFILED_COMMANDS = [
   sandbox
 ]
 
+def set-wezterm-user-var [name: string, value: string] {
+  print -en $"\u{1b}]1337;SetUserVar=($name)=($value | encode base64)\u{07}"
+}
+
 def --wrapped codex [...args] {
   let command = ($args | get -o 0 | default '')
   let debug_command = ($args | get -o 1 | default '')
@@ -22,9 +26,11 @@ def --wrapped codex [...args] {
   )
 
   let windows_tty = ((is-windows) and (is-terminal --stderr))
-  let mark_pane = ($windows_tty and $env.TERM_PROGRAM? == 'WezTerm')
+  let mark_pane = ((is-terminal --stderr) and $env.TERM_PROGRAM? == 'WezTerm')
   if $mark_pane {
-    print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=dHJ1ZQ==\u{07}"
+    $env.EXEC_PLAN_SESSION = (random uuid)
+    set-wezterm-user-var EXEC_PLAN_SESSION $env.EXEC_PLAN_SESSION
+    set-wezterm-user-var IS_CODEX 'true'
   }
 
   try {
@@ -36,9 +42,10 @@ def --wrapped codex [...args] {
     ^codex ...$args
   } finally {
     if $mark_pane {
-      print -en $"\u{1b}]1337;SetUserVar=IS_CODEX=\u{07}"
+      set-wezterm-user-var EXEC_PLAN_SESSION ''
+      set-wezterm-user-var IS_CODEX ''
     }
-    # A crashed Codex leaves win32-input-mode on, so nushell would read keys as raw [67;46;99;1;0;1_ sequences.
+    # A crashed Codex leaves win32-input-mode on, which garbles nushell input.
     if $windows_tty {
       print -en "\u{1b}[?9001l"
     }

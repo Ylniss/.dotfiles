@@ -41,7 +41,7 @@ export function command({ provider, model, effort }, mode) {
     '--sandbox', mode === 'read' ? 'read-only' : 'workspace-write', '--color', 'never', '-']
 }
 
-// The npm .cmd shim cannot be spawned directly on Windows. Keep prompts out of cmd.exe.
+// Windows cannot spawn the npm .cmd shim without a shell.
 function executable(name) {
   if (process.platform !== 'win32' || name !== 'codex') return [name]
   for (const dir of process.env.PATH.split(delimiter)) {
@@ -54,7 +54,7 @@ function executable(name) {
   throw new Error('Brak codex.exe lub instalacji npm Codexa w PATH')
 }
 
-export function result(provider, stdout) {
+export function parseAnswer(provider, stdout) {
   if (provider === 'codex') {
     if (!stdout.trim()) throw new Error('Brak odpowiedzi Codexa')
     return stdout.trim()
@@ -65,18 +65,36 @@ export function result(provider, stdout) {
   return reply.result
 }
 
+function updateTracking(action, plan, ...args) {
+  const run = fileURLToPath(new URL('run.mjs', import.meta.url))
+  const child = spawnSync(process.execPath, [run, action, plan, ...args], { encoding: 'utf8', windowsHide: true })
+  if (child.error) throw child.error
+  if (child.status !== 0) throw new Error(child.stderr)
+  const response = JSON.parse(child.stdout)
+  console.error(JSON.stringify({ execPlan: response.execPlan, progressTree: response.progressTree }, null, 2))
+  return response.tracking
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [, , model, effort, mode] = process.argv
+  const [, , model, effort, mode, plan, groupNumber] = process.argv
   const worker = agent(model, effort)
   const [name, ...args] = command(worker, mode)
-  const [program, ...prefix] = executable(name)
   const input = readFileSync(0, 'utf8')
   if (!input.trim()) throw new Error('Brak zadania na stdin')
-  const child = spawnSync(program, [...prefix, ...args], {
-    input, encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024,
-    stdio: ['pipe', 'pipe', 'inherit'],
-  })
-  if (child.error) throw child.error
-  if (child.status !== 0) throw new Error(name + ' zakończył się błędem: ' + (child.stdout || child.signal || child.status))
-  console.log(result(worker.provider, child.stdout))
+  const token = plan && updateTracking('begin', plan, groupNumber).groups[Number(groupNumber) - 1].token
+  let answer
+  try {
+    if (token) updateTracking('assign', plan, token, worker.model + ' PID ' + process.pid)
+    const [program, ...prefix] = executable(name)
+    const child = spawnSync(program, [...prefix, ...args], {
+      input, encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+    if (child.error) throw child.error
+    if (child.status !== 0) throw new Error(name + ' zakończył się błędem: ' + (child.stdout || child.signal || child.status))
+    answer = parseAnswer(worker.provider, child.stdout)
+  } finally {
+    if (token) updateTracking('result', plan, token, answer ? 'returned' : 'blocked')
+  }
+  console.log(token ? JSON.stringify({ token, answer }) : answer)
 }

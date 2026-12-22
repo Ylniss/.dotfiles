@@ -25,7 +25,8 @@ delegowany.
    Plik i rzeczywistość nigdy nie mogą się rozjechać. W trybie delegowanym
    plan zapisuje wywołujący.
 4. **Zielona bramka.** Build, lint i testy dotknięte zmianą przechodzą przed
-   bramką przeglądu. Nigdy nie zgłaszaj fazy jako gotowej na czerwono.
+   bramką przeglądu. W trybie delegowanym odpowiada za to weryfikator
+   wywołującego. Nigdy nie zgłaszaj fazy jako gotowej na czerwono.
 5. **Nigdy nie commituj.** Ten skill nie robi `git commit` i nie pyta o commit.
    Faza kończy się niezacommitowanymi zmianami w drzewie roboczym. Commit wydaje
    użytkownik.
@@ -141,9 +142,10 @@ trybie auto, poza:
   czasie we własnych katalogach i ich zmian tu nie ma. Gdy potrzebujesz
   czegoś, co ma dać jedna z nich, przyjmij założenie, zapisz je jako decyzję
   ⚠ i idź dalej. Gdy bez tego nie da się skończyć fazy, zgłoś blokadę.
-- **Krok 4:** uruchom build, lint i testy dotknięte zmianą oraz formatowanie
-  wymagane przez repo. Pełny zestaw uruchamia niezależny weryfikator. Dodaj
-  testy wymagane przez fazę. Dla każdego warunku "Done when" i każdego
+- **Krok 4:** dodaj testy wymagane przez fazę i wykonaj wymagane formatowanie.
+  W całej fazie i przy naprawach nie uruchamiaj testów, także pośrednio
+  przez build lub skrypty projektu. Build, lint i testy wykonuje raz na końcu
+  niezależny weryfikator. Dla każdego warunku "Done when" i każdego
   przypadku z listy wywołującego wskaż test lub obserwację, która go sprawdzi.
 - **Krok 6:** zamiast aktualizować plan zapisz notatkę pod podaną ścieżką
   (jedyny zapis poza katalogiem roboczym), a bez ścieżki zwróć jej treść.

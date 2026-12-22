@@ -54,8 +54,31 @@ Prośba o uprawnienie też angażuje użytkownika. Nie zmieniaj plików skilli a
 skryptów Workflow, nie uruchamiaj Workflow z własnego skryptu i nie zapisuj
 poza repo, `dir` i katalogiem tymczasowym sesji.
 
-Każda odpowiedź RUN zawiera `progress`: fazy z krokiem i commitem oraz krok
-finału. Pokaż go użytkownikowi przy każdym zleceniu.
+## Postęp
+
+RUN wylicza skrót `execPlan`, historię `progress` i drzewo ASCII `progressTree`.
+Wklejaj drzewo bez zmian w bloku tekstowym w rozmowie po starcie, przy
+zmianie etapu, błędzie i wznowieniu. Podczas długiej pracy podawaj
+aktualizację mniej więcej co minutę. Przy braku świeżego wyniku odczytaj
+`RUN status P`. Nie uruchamiaj ponownie działających zadań.
+
+Po zleceniu pracy wpisz ID lub nazwę agenta z hosta przez
+`RUN assign P F1 nazwa1 F2 nazwa2`. W finale użyj tokenów z begin,
+np. `RUN assign P 7 nazwa1 8 nazwa2`. W Claude Code można podać ID
+Workflow, gdy ID wykonawcy nie jest dostępne. W finale agent.mjs sam
+zapisuje model i PID procesu. Bez przypisania drzewo pokazuje numer próby.
+Po zmianie wykonawcy ponów assign dla nowego zlecenia. Każdy token
+dotyczy jednej próby. `[OK]` oznacza ukończenie, `[>>]` pracę, `[..]`
+oczekiwanie, `[??]` wynik do oceny, a `[!!]` blokadę lub błąd.
+
+Pasek Claude Code i pasek WezTerma w Codexie pokazują skrót. Pełne drzewo
+widać w `RUN watch P` w osobnym panelu, w natywnym Workflow i przez hook
+PostToolUse po zaufaniu mu w `/hooks` Codexa. Na starcie podaj dostępny
+widok. W starym stanie bez `tracking` korzystaj z `progress` i dotychczasowych
+wywołań final oraz Workflow bez grup i assign.
+
+Fazy rozliczają start, check i accept, a finał kodu
+[grupy finału](#grupy-finału), także dla subagentów, Workflow i CLI.
 
 ## Delegowanie
 
@@ -75,8 +98,11 @@ Nie uruchamiaj go ponownie, gdy ciągle pracuje.
 Przydzielaj zadania wg `state.roles`. Podawaj model i effort roli.
 Każdy agent dostaje jeden krok, zatwierdzony zakres, katalog, reguły repo,
 ścieżki skilli i potrzebne wyniki. Bez kolejnego delegowania, pytań do
-użytkownika i zmian w Git. Zwraca wykonane zmiany,
-dowody z komend, decyzje z uzasadnieniem i alternatywą lub konkretną blokadę.
+użytkownika i zmian w Git. Spośród agentów testy uruchamiają tylko
+weryfikator fazy, weryfikator w kroku `tests` i przegląd `documents`.
+Każdemu innemu przekaż zakaz testów z `_shared/tests.md`. Agent zwraca
+wykonane zmiany, dowody z komend, decyzje z uzasadnieniem i alternatywą
+lub konkretną blokadę.
 Blokadą jest tylko krok niewykonalny, nie potrzeba decyzji. Równolegli agenci
 dzielą katalog tymczasowy: wymagaj unikalnych nazw logów i plików roboczych.
 
@@ -103,9 +129,9 @@ dzielą katalog tymczasowy: wymagaj unikalnych nazw logów i plików roboczych.
 
 `RUN` obsługuje Git, kontrolę branchy i rodziców commitów, aktualizację planu,
 tworzenie i sprzątanie worktree. Nie deleguj tych czynności ani osobnej
-kontroli ich wyników. Nie wykonuj ręcznych commitów. Uruchamiaj polecenia
-`RUN` kolejno z roota, sprawdzając kod wyjścia i `next`. Przy odmowie
-uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
+kontroli ich wyników. Nie wykonuj ręcznych commitów. Po każdym `RUN`
+sprawdź kod wyjścia i `next`. Przy odmowie uprawnień korzystaj z normalnej
+procedury hosta dla tej samej komendy.
 
 1. **Implementacja.** Przed zleceniem fazy powiąż każdy warunek Done when
    z konkretnym testem lub obserwacją. Rozbij złożone kryteria na przypadki,
@@ -116,9 +142,8 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    jednym agencie `phase`. Każdy dostaje plan z roota, N, odpowiedni
    `state.waves`, notatki poprzednich fal i własny katalog (`dir` fazy
    lub root). Zleć pracę w trybie delegowanym z `phase/SKILL.md`, także
-   w fazie pojedynczej: implementacja z testami dotkniętymi zmianą, plan
-   do odczytu. Znaczniki, datę, SHA i Decisions log prowadzi skrypt. Pełne
-   testy zleć w kroku 3. Fazom jednej fali przydziel rozłączne zakresy
+   w fazie pojedynczej. Plan do odczytu. Znaczniki, datę, SHA i Decisions
+   log prowadzi skrypt. Fazom jednej fali przydziel rozłączne zakresy
    numerów decyzji. Zablokowanej fazy nie zatwierdzaj.
 2. **Notatka i kontrola techniczna.** Wykonawca zapisuje w `note` fazy
    zmiany, założenia, braki i na końcu opcjonalną sekcję `## Decisions log`
@@ -139,11 +164,12 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    pliki i wyniki `textChecks` (kodowanie, BOM, wiersze, LF). Czytaj właściwe
    fragmenty, bez pobierania całego dziennika. Ucięte dane odczytaj partiami.
    Weryfikator sam czyta `git diff --cached` i pliki, sprawdza wymagania
-   i uruchamia build, lint oraz testy wg `_shared/tests.md`. Bez edycji.
+   i uruchamia raz build, lint oraz testy wg `_shared/tests.md`. Bez edycji.
+   Po błędzie testów sam wykonaj `RUN failed P N <ID...>` przed naprawą.
+   Po ponownym check przekaż weryfikatorowi `failedTests`. Uruchamia tylko
+   te przypadki i podaje faktycznie wykonane ID w `retried` raportu.
    Różne fazy sprawdzaj równolegle. Nie zlecaj osobnej kontroli operacji Git.
-   Jawny wymóg planu lub repo ma pierwszeństwo przed domyślnym zawężeniem
-   testów. Czekaj na powiadomienie lub po 30–60 s na ten sam proces do kodu
-   wyjścia. Zapisuj ID procesu. Wynik w toku wymaga dalszego oczekiwania.
+   Na długą komendę czekaj wg `_shared/tests.md` i zapisuj ID procesu.
 
    Wymagaj od weryfikatora pojedynczego JSON
    `{n, tree, status, checks: [{id, evidence}]}`. Numer fazy i pełne drzewo
@@ -165,10 +191,7 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    weryfikacji. Zapisuje commit, scala gotowe fazy w kolejności numerów,
    aktualizuje plan, usuwa scalone worktree i branche, przygotowuje kolejną
    falę. Nie czekaj z zatwierdzaniem gotowej fazy na pozostałe. Nie uruchamiaj
-   ponownie zadania, które nadal trwa. Po scaleniu fali kodu sprawdź integrację
-   bez dodatkowego agenta, zwłaszcza dla plików Shared wymagających regeneracji.
-   Jeżeli Shared wymaga wykonania komendy przed commitem, wykonaj ją w kroku
-   rozwiązywania scalenia.
+   ponownie zadania, które nadal trwa.
 5. **Konflikt.** Gdy skrypt zwróci `[N, "resolve"]`, merge jest otwarty
    w roocie. Przy samym `integrate:N` wykonaj instrukcje Shared. Przy
    konflikcie wyślij agenta `phase` z listą plików, obiema intencjami,
@@ -187,11 +210,46 @@ uprawnień korzystaj z normalnej procedury hosta dla tej samej komendy.
    Skrypt sam dokończy merge. Przy czystym merge'u bez `integrate:N`
    nie ma osobnych agentów scalających ani weryfikujących.
 
-Po scaleniu fali uruchom wymagane testy integracji dokładnie raz na
-scalonym HEAD. W tym samym katalogu wstrzymaj zapisy następnej fazy
-do pozytywnego wyniku. Analiza może się odbywać równolegle. Nie zatwierdzaj
-zależnych faz przed wynikiem. Gdy kończy się faza pojedyncza w roocie,
-nie ma scalenia i ponownego testu fali, chyba że plan go wymaga.
+Po scaleniu fali kodu sam, bez dodatkowego agenta, sprawdź integrację,
+zwłaszcza plików Shared wymagających regeneracji, i uruchom wymagane testy
+integracji dokładnie raz na scalonym HEAD. W tym samym katalogu wstrzymaj
+zapisy następnej fazy do pozytywnego wyniku. Analiza może się odbywać
+równolegle. Nie zatwierdzaj zależnych faz przed wynikiem. Gdy kończy się
+faza pojedyncza w roocie, nie ma scalenia i ponownego testu fali, chyba że
+plan go wymaga.
+
+## Grupy finału
+
+1. Dla `tracking.step` bez `groups` ustal podział i wykonaj
+   `RUN groups P <step> <nazwa1> [nazwa2 ...]` z krótkimi, różnymi nazwami.
+   Dla jednej grupy użyj np. „całość”. W `tests` zawsze jedna grupa.
+2. Przed wysłaniem każdej partii wykonaj `RUN begin P 1 3` z numerami
+   startujących grup od 1. Przekaż każdemu jego nowy `token` z `tracking.groups`.
+   Nie rozpoczynaj grup czekających na wolne miejsce.
+   Dla zewnętrznego CLI w finale kodu zamiast ręcznego begin dopisz
+   `P <numer-grupy>` do argumentów agent.mjs w roocie. Skrypt sam wykonuje
+   begin, rejestruje błąd jako blocked albo zwraca `{token, answer}` i oznacza
+   grupę jako `returned`. Po ocenie answer użyj result. Po przerwie odzyskaj
+   odpowiedź z procesu, przy jej braku oznacz returned jako blocked.
+3. Zapisz wynik z tokenem w dzienniku i od razu wykonaj
+   `RUN result P <token> done|empty|blocked|failed|build-failed [ID...]`.
+   Nie czekaj na pozostałe grupy.
+   `empty` oznacza analizę lub review bez wybranych wyników
+   albo poprawki bez zmian. Brak wyniku, przerwany proces lub błąd CLI to
+   `blocked`, nigdy sukces. Po usunięciu przyczyny ponów tylko tę grupę
+   przez begin. Przy weryfikacji z błędami użyj `failed`. Dla nieudanych
+   testów dopisz wszystkie dokładne ID. Po udanym ponowieniu testów do
+   `done` dopisz faktycznie wykonane ID. Gdy build uniemożliwił pierwszy
+   start testów, użyj `build-failed` bez ID.
+4. Po odebraniu wszystkich wyników błędnej kontroli wywołaj `RUN repair P`,
+   zarejestruj grupy naprawy. Po nich skrypt przywraca do begin wyłącznie
+   nieudane grupy kontroli. W `tests` ponawiaj tylko `tracking.failedTests`.
+   Przy braku filtra lub niepełnym przebiegu użyj `blocked` i stop.
+5. Skrypt przechodzi przez `shape` i `polish+clarify`, po niepustej analizie
+   wymaga `apply`, a po zmianach `verify`. Po `review` z regresjami wymaga
+   `apply`. Wyłącznie `ready` zezwala na `RUN final P <finish|review|tests>`.
+   Po wznowieniu, przed begin, uzgodnij przerwane grupy z plikami,
+   dziennikiem i wynikami.
 
 ## Finał
 
@@ -229,14 +287,15 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   Gdy odwołania przekraczają granice grup, przydziel całą zmianę jednemu
   wykonawcy po zakończeniu kolidujących prac.
   Dla etapu z applyModel użyj `roles.apply` hosta,
-  dla pozostałych `review`. Zweryfikuj zastosowane wyniki i testy dotknięte
-  zmianami przed kolejnym etapem. Po wszystkim `RUN final P finish`.
+  dla pozostałych `review`. Zweryfikuj zastosowane wyniki w plikach przed
+  kolejnym etapem. Po wszystkim `RUN final P finish`.
 - **review** — świeży agent `review` szuka regresji z konkretnym scenariuszem
   i lokalizacją. Tylko gdy są znaleziska, drugi agent `review` próbuje je
   obalić, naprawia potwierdzone i uzasadnia odrzucenia. Braki pokrycia
   testami nie wstrzymują naprawy: trafiają do ostrzeżeń. `RUN final P review`.
-- **tests** — agent `check` uruchamia pełny build i testy. Brak testów
-  uzasadnij. Po sukcesie `RUN final P tests` zapisuje ewentualne poprawki.
+- **tests** — agent `check` uruchamia raz pełny build, lint i testy, po
+  naprawie tylko nieudane wg `_shared/tests.md`. Brak testów uzasadnij.
+  Po sukcesie `RUN final P tests` zapisuje ewentualne poprawki.
 
 ## Błędy, wznowienie i raport
 
@@ -244,7 +303,7 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   Po zmianie powtórz `check` i weryfikację dotkniętej fazy lub odpowiednią
   kontrolę finału. Maksymalnie trzy naprawy kroku po nieudanej kontroli.
   Poprawka wynikająca z rozstrzygniętego wyboru nie liczy się do limitu.
-  W zleceniu naprawy wskaż, które kontrole i pomiary trzeba powtórzyć.
+  W zleceniu ponownej weryfikacji wskaż kontrole i pomiary do powtórzenia.
   Brak postępu, brak wyniku lub blokada → wstrzymaj nowe zadania, odbierz
   bieżące wyniki, zapisz przyczynę i `RUN stop P`. Zachowaj pracę i zgłoś
   komendę wznowienia. Zanim uznasz blokadę za trwałą, usuń jej przyczynę
@@ -257,8 +316,8 @@ Jeżeli pojawiły się zmiany spoza przebiegu, zatrzymaj się przed commitem.
   możliwy drugi koordynator lub wykonawca, nie przejmuj pracy. W razie
   wątpliwości zapytaj. Wyjaśnij obce zmiany i rozbieżności argumentów.
 - Po potwierdzeniu wyłączności użyj `RUN resume P agents-idle`. Skrypt
-  uzgadnia zapisane commity z drzewem i rodzicami w Git. Nie powtarzaj
-  commita odpowiedzi. Dla fazy z gotową pracą i notatką wykonaj `check`,
+  uzgadnia zapisane commity z drzewem i rodzicami w Git.
+  Dla fazy z gotową pracą i notatką wykonaj `check`,
   bez ponownej implementacji. Dla `verify` lub `verify-resolution` odtwórz
   pakiet przez `check` z dodatkowymi ID zapisanymi w `required`.
   Wykorzystaj zachowaną weryfikację tylko przy tym samym drzewie.

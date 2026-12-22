@@ -22,6 +22,26 @@ config.switch_to_last_active_tab_when_closing_tab = true
 config.use_fancy_tab_bar = false
 config.tab_max_width = 48
 
+local function read_first_line(path)
+	local file = io.open(path, "r")
+	if not file then
+		return ""
+	end
+	local line = file:read("*l") or ""
+	file:close()
+	return line
+end
+
+local temp_dir = is_windows and (os.getenv("TEMP") or os.getenv("TMP")) or os.getenv("TMPDIR") or "/tmp"
+wezterm.on("update-status", function(window, pane)
+	local session = pane:get_user_vars().EXEC_PLAN_SESSION
+	local progress = ""
+	if session and session:match("^[%x%-]+$") and #session == 36 then
+		progress = read_first_line(temp_dir .. "/exec-plan-" .. session)
+	end
+	window:set_right_status(progress)
+end)
+
 -- =========== APPEARANCE ===========
 
 local home = os.getenv("HOME") or os.getenv("USERPROFILE") or ""
@@ -29,12 +49,7 @@ local home = os.getenv("HOME") or os.getenv("USERPROFILE") or ""
 local scheme
 
 local function read_tinty_scheme_slug()
-	local f = io.open(home .. "/.local/share/tinted-theming/tinty/current_scheme", "r")
-	if not f then
-		return nil
-	end
-	local slug = (f:read("*l") or ""):gsub("%s+$", "")
-	f:close()
+	local slug = read_first_line(home .. "/.local/share/tinted-theming/tinty/current_scheme"):gsub("%s+$", "")
 	if slug == "" then
 		return nil
 	end

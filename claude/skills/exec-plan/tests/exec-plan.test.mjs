@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { agent, command, result, roles } from '../scripts/agent.mjs'
+import { promisify } from 'node:util'
+import { agent, command, parseAnswer, roles } from '../scripts/agent.mjs'
 import { documentsOnly } from '../scripts/documents.mjs'
 import { schedule } from '../scripts/waves.mjs'
 
@@ -18,6 +20,7 @@ const source = [
   '## Order', '- Wave 1: 1, 2', '- Wave 2: 3 ← 1, 2 (router)',
   '## Phase detail', '### [ ] Phase 1: A', '### [ ] Phase 2: B', '### [ ] Phase 3: C', '',
 ].join('\n')
+const readJson = file => JSON.parse(readFileSync(file, 'utf8'))
 const done = (text, n) => text.replace('[ ] ' + n + '.', '[x] ' + n + '.')
   .replace('[ ] Phase ' + n + ':', '[x] Phase ' + n + ':')
 
@@ -48,9 +51,9 @@ test('CLI przekazuje model, effort i zakres, odrzuca błędy', () => {
   assert.ok(edit.includes('model_reasoning_effort="low"'))
   assert.ok(edit.includes('workspace-write'))
   assert.ok(command(agent('astra', 'high'), 'read').includes('read-only'))
-  assert.equal(result('claude', '{"subtype":"success","result":"ok"}'), 'ok')
-  assert.throws(() => result('claude', '{"subtype":"success","result":"ok","permission_denials":[{}]}'))
-  assert.throws(() => result('codex', ''))
+  assert.equal(parseAnswer('claude', '{"subtype":"success","result":"ok"}'), 'ok')
+  assert.throws(() => parseAnswer('claude', '{"subtype":"success","result":"ok","permission_denials":[{}]}'))
+  assert.throws(() => parseAnswer('codex', ''))
 })
 
 test('Order, dodatkowe zależności, brakujące i zablokowane fazy', () => {
@@ -81,13 +84,15 @@ const passed = ({ n, tree, required }) => ({
 function repo(t, ignored = false) {
   const parent = resolve(tmpdir())
   const root = mkdtempSync(join(parent, 'exec-plan test-'))
+  const session = randomUUID()
   t.after(() => {
     if (dirname(root) === parent && root.startsWith(join(parent, 'exec-plan test-')))
       rmSync(root, { recursive: true, force: true, maxRetries: 3 })
   })
+  const env = { ...process.env, EXEC_PLAN_SESSION: session, TEMP: join(root, '.git'), TMPDIR: join(root, '.git'),
+    GIT_CONFIG_GLOBAL: join(root, 'absent'), GIT_CONFIG_NOSYSTEM: '1' }
   const exec = (program, argv, input = '') => execFileSync(program, argv, {
-    cwd: root, input, encoding: 'utf8', stdio: 'pipe',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: join(root, 'absent'), GIT_CONFIG_NOSYSTEM: '1' },
+    cwd: root, env, input, encoding: 'utf8', stdio: 'pipe',
   }).trim()
   const git = (...argv) => exec('git', argv)
   const reports = new Map()
@@ -108,7 +113,7 @@ function repo(t, ignored = false) {
   git('add', '-A')
   git('commit', '-m', 'base')
   git('switch', '-c', 'feature/test')
-  return { root, git, run, write, reports }
+  return { root, env, git, run, write, reports, session }
 }
 
 test('tylko dokumenty, bez pomijania kodu i plików konfiguracji', () => {
@@ -137,11 +142,12 @@ test('decyzje przed implementacją i obowiązkowa integracja po czystym merge', 
   assert.deepEqual(merge.conflicts, [])
   const clean = run('check', '1')
   assert.equal(clean.tree, phase.tree)
-  assert.deepEqual(JSON.parse(readFileSync(clean.packet, 'utf8')).sincePhase, [])
+  assert.deepEqual(readJson(clean.packet).sincePhase, [])
   write('shared.txt', 'generated\n')
   const integration = run('check', '1')
-  assert.deepEqual(JSON.parse(readFileSync(integration.packet, 'utf8')).phaseReport, passed(phase))
-  assert.deepEqual(JSON.parse(readFileSync(integration.packet, 'utf8')).sincePhase, ['shared.txt'])
+  const { phaseReport, sincePhase } = readJson(integration.packet)
+  assert.deepEqual(phaseReport, passed(phase))
+  assert.deepEqual(sincePhase, ['shared.txt'])
   assert.ok(integration.required.includes('integration'))
   run('accept', '1')
   assert.equal(git('show', 'HEAD:shared.txt'), 'generated')
@@ -175,7 +181,7 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
   assert.throws(() => run('start', ...args))
   const [a, b] = state.waves[0]
   assert.deepEqual(run('status').next, [[1, 'phase'], [2, 'phase']])
-  assert.deepEqual(run('status').progress,
+  assert.deepEqual(run('status').progress.slice(0, -1),
     ['F1 · A · phase', 'F2 · B · phase', 'F3 · C · czeka', 'F4 · D · czeka', 'F5 · E · czeka'])
   assert.throws(() => run('check', '3'))
   for (const p of [b, a]) {
@@ -191,7 +197,7 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
       assert.match(recovery[1].changes, /shared.txt/)
     }
     const { packet } = run('check', String(p.n))
-    const manifest = JSON.parse(readFileSync(packet, 'utf8'))
+    const manifest = readJson(packet)
     assert.equal(manifest.cwd, p.dir)
     assert.deepEqual(manifest.files, ['shared.txt'])
     assert.deepEqual(manifest.textChecks, [{ file: 'shared.txt', utf8: true, bom: false, finalLF: true, lines: 1 }])
@@ -211,7 +217,7 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
   assert.deepEqual(merged.next, [[3, 'phase'], [4, 'phase']])
   assert.equal(git('show', 'HEAD:shared.txt'), 'A\nB')
   const [first, [c, d]] = run('status').state.waves
-  assert.deepEqual(merged.progress, [
+  assert.deepEqual(merged.progress.slice(0, -1), [
     ...first.map(p => 'F' + p.n + ' · ' + p.name + ' · done · ' + p.tip.slice(0, 7)),
     'F3 · C · phase', 'F4 · D · phase', 'F5 · E · czeka',
   ])
@@ -250,6 +256,144 @@ test('trzy fale, konflikt, wznowienie i automatyczne sprzątanie', t => {
 
 const single = '## Phases\n- [ ] 1. A\n## Phase detail\n### [ ] Phase 1: A\n'
 
+function startSingle({ run, write }, file = 'app.js', options = args) {
+  write(plan, single)
+  const start = run('start', ...options)
+  write(file, 'let x = 1\n')
+  writeFileSync(start.state.waves[0][0].note, 'OK')
+  return start
+}
+
+function finishGroup(run, step, outcome) {
+  run('groups', step, 'całość')
+  const [group] = run('begin', '1').tracking.groups
+  run('result', group.token, outcome)
+}
+
+for (const host of ['claude', 'codex']) {
+  test(host + ' mieszany: pasek, błąd, równoległość i wznowienie', t => {
+    const { run, root, session, write, reports } = repo(t, true)
+    const file = join(root, '.git', host === 'codex' ? 'exec-plan-' + session : 'exec-plan-progress')
+    const line = () => readFileSync(file, 'utf8').trim()
+    startSingle({ run, write }, 'app.js', [host, ...args.slice(1)])
+    assert.match(line(), /F1 A/)
+    assert.match(run('assign', 'F1', 'agent01').progressTree, /\[>>\] F1 .*agent01/)
+    run('check', '1')
+    run('failed', '1', 'case.A')
+    assert.match(line(), /naprawa case.A/)
+    assert.throws(() => run('accept', '1'), /powtórz check/)
+    assert.deepEqual(run('check', '1').failedTests, ['case.A'])
+    assert.match(line(), /ponowna weryfikacja case.A/)
+    assert.throws(() => run('accept', '1'), /zakres ponowienia/)
+    reports.get('1').retried = ['case.A']
+    run('accept', '1')
+    assert.match(line(), /shape.*polish.*review.*testy/)
+    run('groups', 'shape', 'A', 'B', 'C')
+    const [a, b] = run('begin', '1', '2').tracking.groups
+    run('assign', a.token, 'agent02', b.token, 'agent03')
+    assert.match(run('returned', b.token, 'returned').progressTree, /\[\?\?\]  agent03  B  do oceny/)
+    const tree = run('result', b.token, 'empty').progressTree
+    assert.match(tree, /\[>>\] shape\n\|   `-- analiza 1\/3/)
+    assert.match(tree, /\+-- \[>>\]  agent02  A/)
+    assert.match(tree, /\+-- \[OK\]  agent03  B/)
+    assert.match(tree, /`-- \[\.\.\]  C/)
+    assert.match(line(), /1\/3.*trwa A.*czeka C/)
+    assert.match(run('result', a.token, 'blocked').progressTree, /\[!!\]  agent02  A  blokada/)
+    assert.match(line(), /blokada A/)
+    const old = run('begin', '1', '3').tracking.groups[0].token
+    run('assign', old, 'przerwany')
+    const stopped = run('stop').progressTree
+    assert.doesNotMatch(stopped, /przerwany|\[>>\]/)
+    assert.match(line(), /Wstrzymano.*1\/3/)
+    const resumed = run('resume', 'agents-idle')
+    assert.deepEqual(resumed.tracking.groups.map(g => g.status), ['waiting', 'empty', 'waiting'])
+    const [retry, , c] = run('begin', '1', '3').tracking.groups
+    assert.throws(() => run('assign', old, 'stary'), /Nieaktywne/)
+    assert.match(run('assign', retry.token, 'nowy').progressTree, /\[>>\]  nowy  A/)
+    assert.throws(() => run('result', old, 'done'), /Nieaktualna/)
+    assert.match(line(), /Błąd result/)
+    run('result', c.token, 'empty')
+    run('result', retry.token, 'empty')
+    assert.match(line(), /polish \+ clarify.*3\/3/)
+    for (const step of ['polish+clarify', 'review', 'tests']) {
+      finishGroup(run, step, step === 'tests' ? 'done' : 'empty')
+      run('final', step === 'polish+clarify' ? 'finish' : step)
+    }
+    assert.match(line(), /ukończony/)
+    run('close')
+    assert.ok(!existsSync(file))
+  })
+}
+
+test('przebieg sprzed aktualizacji kończy stary protokół bez rejestracji grup', t => {
+  const { run, write } = repo(t, true)
+  const { state, dir } = startSingle({ run, write })
+  delete state.tracking
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(state))
+  assert.deepEqual(run('status').progress, ['F1 · A · phase'])
+  run('check', '1')
+  run('accept', '1')
+  assert.equal(run('status').progress.at(-1), 'Finał · finish')
+  for (const step of ['finish', 'review', 'tests']) run('final', step)
+  assert.ok(run('close').completed)
+})
+
+test('równoległe CLI zapisują osobno odebrany wynik i błąd bez utraty stanu', async t => {
+  const { root, env, run, write } = repo(t, true)
+  startSingle({ run, write })
+  run('check', '1')
+  run('accept', '1')
+  run('groups', 'shape', 'A', 'B')
+  const agentScript = fileURLToPath(new URL('../scripts/agent.mjs', import.meta.url))
+  const mock = `import cp from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const spawn = cp.spawnSync
+    cp.spawnSync = (name, ...args) => {
+      if (name === process.execPath) return spawn(name, ...args)
+      if (name !== 'claude') throw Error(name)
+      return { status: 0, stdout: process.argv.at(-1) === '1' ? '{"subtype":"success","result":"OK"}' : '{}' }
+    }
+    syncBuiltinESMExports()`
+  function worker(id) {
+    const task = promisify(execFile)(process.execPath, [
+      '--import', 'data:text/javascript,' + encodeURIComponent(mock), agentScript, 'opus', 'low', 'read', plan, id,
+    ], { cwd: root, env })
+    task.child.stdin.end('Test')
+    return task
+  }
+  const [a, b] = await Promise.allSettled([worker('1'), worker('2')])
+  assert.equal(a.status, 'fulfilled', a.reason?.message)
+  assert.match(b.reason.stderr, /Claude nie ukończył/)
+  const { tracking } = run('status')
+  assert.deepEqual(tracking.groups.map(g => g.status), ['returned', 'blocked'])
+  assert.match(tracking.groups[0].agent, /opus PID \d+/)
+  const { token, answer } = JSON.parse(a.value.stdout)
+  assert.equal(answer, 'OK')
+  assert.match(run('result', token, 'empty').execPlan, /1\/2.*blokada B/)
+})
+
+test('hook Codexa przekazuje aktualizacje RUN i CLI, pomija obce komendy', () => {
+  const hookScript = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url))
+  const message = 'Finał · 1/2 · trwa "menu"'
+  function notify(command, progressTree) {
+    const input = JSON.stringify({ tool_input: { command }, tool_response: JSON.stringify({ execPlan: message, progressTree }, null, 2) })
+    return execFileSync(process.execPath, [hookScript], { input, encoding: 'utf8' })
+  }
+  for (const file of ['run.mjs', 'agent.mjs']) assert.equal(JSON.parse(notify('node ' + file)).systemMessage, message)
+  const tree = '[exec-plan]\n`-- [>>] shape'
+  assert.equal(JSON.parse(notify('node run.mjs', tree)).systemMessage, tree)
+  assert.equal(notify('git log'), '')
+})
+
+test('podgląd i błąd tworzenia worktree po zapisie stanu', t => {
+  const { root, run, write, session } = repo(t)
+  assert.match(run('preview', ...args).execPlan, /^Podgląd/)
+  write('.git/info/exclude', '.claude\n')
+  write('.claude', 'zajęte')
+  assert.throws(() => run('start', ...args))
+  assert.match(readFileSync(join(root, '.git', 'exec-plan-' + session), 'utf8'), /Błąd start/)
+})
+
 test('przykłady w Repo context nie zastępują kryteriów ani znaczników fazy', t => {
   const { root, run, write } = repo(t, true)
   const sample = '## Phases\n- [ ] 1. Sample\n## Phase detail\n### [ ] Phase 1: Sample\n' +
@@ -267,7 +411,7 @@ test('przykłady w Repo context nie zastępują kryteriów ani znaczników fazy'
   write('readme.md', 'OK\n')
   writeFileSync(state.waves[0][0].note, 'Dokument\n## Decisions log\n- wpis')
   const { packet } = run('check', '1')
-  assert.equal(JSON.parse(readFileSync(packet, 'utf8')).criteria, crlf('1: A\n' + body.trim()))
+  assert.equal(readJson(packet).criteria, crlf('1: A\n' + body.trim()))
   const { head } = run('accept', '1')
   const completed = list + '- [x] 1. A\n' + details + '### [x] Phase 1: A — ' + head.slice(0, 7) + '\n'
   assert.equal(readFileSync(join(root, plan), 'utf8'), crlf(example + completed + body + log + '\n- wpis\n\n' + rest))
@@ -275,10 +419,7 @@ test('przykłady w Repo context nie zastępują kryteriów ani znaczników fazy'
 
 test('koordynator dla hosta Claude wymaga kompletnej weryfikacji tego samego drzewa przed commitem', t => {
   const { run, write, git, reports } = repo(t, true)
-  write(plan, single)
-  const { state } = run('start', 'claude', 'fable', 'high', 'opus', 'high', 'main')
-  write('readme.md', 'tekst\n')
-  writeFileSync(state.waves[0][0].note, 'Dokument')
+  const { state } = startSingle({ run, write }, 'readme.md', ['claude', 'fable', 'high', 'opus', 'high', 'main'])
   const first = passed(run('check', '1', 'B4'))
   assert.throws(() => run('check', '1', 'B4', 'B4'), /identyfikatory/)
   for (const invalid of [
@@ -320,12 +461,19 @@ test('ignorowany plan, blokada brudnego startu, zmiana po weryfikacji, finał ko
   const tip = git('rev-parse', '--short', 'HEAD')
   assert.ok(readFileSync(join(root, plan), 'utf8').includes(' — ' + tip))
   assert.equal(git('ls-files', '--', plan), '')
+  assert.throws(() => run('final', 'finish'), /Nierozliczony/)
+  finishGroup(run, 'shape', 'empty')
+  finishGroup(run, 'polish+clarify', 'done')
+  finishGroup(run, 'apply', 'done')
+  finishGroup(run, 'verify', 'done')
   const finished = run('final', 'finish')
   assert.deepEqual(finished.next, [['final', 'review']])
-  assert.deepEqual(finished.progress, ['F1 · A · done · ' + tip, 'Finał · review'])
+  assert.match(finished.progress.at(-1), /review.*testy/)
   assert.equal(git('rev-parse', '--short', 'HEAD'), tip)
+  finishGroup(run, 'review', 'empty')
   run('final', 'review')
   write('code.js', 'const x = 2\n')
+  finishGroup(run, 'tests', 'done')
   run('final', 'tests')
   assert.equal(git('show', 'HEAD:code.js'), 'const x = 2')
   run('close')
@@ -355,10 +503,7 @@ test('plan CRLF bez normalizacji, spacje na końcu wiersza i zmiany w indeksie',
 
 test('wznowienie po commicie uznaje wyłącznie zatwierdzone drzewo i rodzica', t => {
   const { git, run, write } = repo(t, true)
-  write(plan, single)
-  const { state, dir } = run('start', ...args)
-  write('summary.txt', 'OK\n')
-  writeFileSync(state.waves[0][0].note, 'OK')
+  const { state, dir } = startSingle({ run, write }, 'summary.txt')
   const { tree } = run('check', '1')
   const path = join(dir, 'state.json')
   state.pending = { n: 1, parent: state.head, tree, message: 'A', local: false }

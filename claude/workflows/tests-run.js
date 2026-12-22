@@ -1,6 +1,6 @@
 export const meta = {
   name: 'tests-run',
-  description: 'Pełny build i zestaw testów raz na koniec; gdy padnie, osobny agent naprawia, a pełny przebieg rusza od nowa',
+  description: 'Pełny zestaw raz na koniec. Po naprawie ponawia tylko nieudane testy.',
 }
 
 const { scope, repairAgent, where } = args
@@ -14,9 +14,12 @@ const CHECK_RESULT = {
   properties: {
     gaps: { type: 'array', items: str, description: 'Każdy niespełniony punkt jako osobna pozycja; pusta, gdy wszystko się zgadza' },
     warnings: { type: 'array', items: str, description: 'Punkty, których nie dało się sprawdzić przez środowisko, z powodem' },
-    blocked: { type: 'array', items: str, description: 'Build lub testy, których nie dało się uruchomić przez środowisko, z powodem' },
+    blocked: { type: 'array', items: str },
+    failedTests: { type: 'array', items: str },
+    retried: { type: 'array', items: str },
+    buildFailedBeforeTests: { type: 'boolean' },
   },
-  required: ['gaps', 'warnings', 'blocked'],
+  required: ['gaps', 'warnings', 'blocked', 'failedTests', 'retried', 'buildFailedBeforeTests'],
 }
 const REPAIR_REPORT = {
   type: 'object',
@@ -49,45 +52,59 @@ async function runAgent(label, prompt, opts) {
 const LOCKED_OUTPUT =
   'Gdy build pada, bo plik wyjściowy trzyma działający proces, postąp wg sekcji "Zablokowany plik wyjściowy" w ~/.claude/skills/_shared/tests.md.'
 
-const checkPrompt = repair =>
+const checkPrompt = (repair, ids) =>
   'Weryfikacja faktów. Nie zmieniaj żadnych plików i niczego nie naprawiaj. Każdy niespełniony punkt zgłoś jako osobną pozycję gaps. ' +
   'Build albo testy, których nie da się uruchomić z powodu środowiska (np. brak Dockera dla testów integracyjnych), zgłoś w blocked, nie w warnings: bez nich zmian nie uznajemy za sprawdzone. ' +
-  'Testy, których nie uruchomiono, bo build pada przez kod, to gap, nie blocked. Demona Dockera sprawdzaj przez `docker info --format "{{.ServerVersion}}"`: wersja znaczy, że działa (początek pełnego `docker info` to tylko sekcja Client). ' +
+  'Demona Dockera sprawdzaj przez `docker info --format "{{.ServerVersion}}"`: wersja znaczy, że działa (początek pełnego `docker info` to tylko sekcja Client). ' +
   'Inny punkt, którego nie da się sprawdzić z powodu środowiska (brak narzędzia, usługi lub demona), zgłoś w warnings, nie w gaps.\n' +
   (repair
     ? `Przed tą weryfikacją agent naprawczy zgłosił: ${JSON.stringify(repair)}. Pozycję z falseAlarms uznaj za spełnioną tylko wtedy, gdy sam potwierdzisz jej dowód.\n`
     : '') +
-  '1. Uruchom pełny build i pełny zestaw testów projektu, komendami z CLAUDE.md, AGENTS.md lub konfiguracji repo — wszystko musi przejść. ' +
-  'To końcowy przebieg. Niczego nie zawężaj. Na długi proces czekaj do wyniku przez powiadomienie lub po 30–60 s. ' +
+  (ids.length
+    ? 'Uruchom wyłącznie testy o ID ' + JSON.stringify(ids) + '. W retried podaj faktycznie wykonane ID. Gdy nie da się ich wybrać, zwróć blocked bez uruchamiania innych testów. '
+    : 'Uruchom raz pełny build, lint i pełny zestaw testów wg konfiguracji repo. W retried podaj []. ') +
+  'Dokładne ID nieudanych testów podaj w failedTests, a komendę i kluczowy fragment komunikatu każdego błędu w gaps. ' +
+  'Gdy build pada przez kod, zanim ruszą testy, zgłoś gap i ustaw buildFailedBeforeTests. Każdy inny niepełny przebieg lub brak ID to blocked. ' +
+  'Czekaj na ten sam proces do wyniku. ' +
   'Repo bez build i testów to nie gap — podaj w warnings, skąd to wiesz. ' +
   'Build to tu kompilacja i testy, które sprawdzają kod. Budowanie obrazu kontenera lub paczki (Dockerfile, docker compose) się nie liczy, ' +
   'chyba że CLAUDE.md lub AGENTS.md każe nim sprawdzać zmiany. ' +
-  `Przy błędzie podaj komendę, nieprzechodzące testy i kluczowy fragment komunikatu. ${LOCKED_OUTPUT}`
+  LOCKED_OUTPUT
 
-const repairPrompt = check =>
+const repairPrompt = (check, ids) =>
   `Pełny build i zestaw testów nie przeszedł po zmianach z zakresu "${scope.desc}" (\`${scope.diffCommand}\`). Jesteś agentem naprawczym.\n` +
   'Przy każdej pozycji najpierw ustal przyczynę: kod, środowisko czy fałszywy alarm weryfikatora. Potem usuń przyczynę. ' +
   'Nie wyłączaj, nie pomijaj i nie osłabiaj testów. ' +
-  'Naprawę sprawdzaj nieprzechodzącymi testami oraz buildem, lintem i testami dotkniętymi naprawą wg ~/.claude/skills/_shared/tests.md — pełny zestaw powtórzy weryfikator. ' +
-  `Fałszywy alarm zostaw bez zmian i podaj dowód w falseAlarms. ${LOCKED_OUTPUT}\n\n` +
-  `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}\n` +
-  `Blokady środowiska:\n${check.blocked.map(b => `- ${b}`).join('\n') || '- brak'}`
+  'Nie uruchamiaj build ani testów. Weryfikator sprawdzi naprawę. ' +
+  'Fałszywy alarm zostaw bez zmian i podaj dowód w falseAlarms.\n\n' +
+  `ID do ponowienia przez weryfikatora: ${JSON.stringify(ids)}\n` +
+  `Braki:\n${check.gaps.map(g => `- ${g}`).join('\n') || '- brak'}`
 
 let stop = null
 try {
   let repair = null
+  let ids = args.failedTests ?? []
   for (let round = 1; ; round++) {
-    const check = await runAgent(`weryfikacja ${step}`, checkPrompt(repair), { ...LIGHT_AGENT, schema: CHECK_RESULT })
-    checklist.push({ where, step, round, gaps: check.gaps, warnings: check.warnings })
-    if (!check.gaps.length && !check.blocked.length) break
+    const label = ids.length ? 'ponowienie ' + ids.join(', ') : 'weryfikacja ' + step
+    log(where + ' · ' + label)
+    const check = await runAgent(label, checkPrompt(repair, ids), { ...LIGHT_AGENT, schema: CHECK_RESULT })
+    const { failedTests, retried } = check
+    checklist.push({ where, step, round, ...check })
+    if (check.blocked.length) throw new Stop(check.blocked)
+    if (check.buildFailedBeforeTests && (retried.length || failedTests.length)) throw new Stop(['Sprzeczny wynik buildu i testów'])
+    if (ids.length && !check.buildFailedBeforeTests && (retried.length !== ids.length || ids.some(id => !retried.includes(id)) ||
+        failedTests.some(id => !ids.includes(id)))) throw new Stop(['Niezgodny zakres ponowienia'])
+    const repairable = failedTests.length || check.buildFailedBeforeTests
+    if (!repairable && !check.gaps.length) break
 
-    const failures = [...check.gaps, ...check.blocked.map(b => `środowisko: ${b}`)]
-    if (round > MAX_REPAIRS) throw new Stop(failures)
+    const failures = [...check.gaps, ...failedTests]
+    if (!repairable || round > MAX_REPAIRS) throw new Stop(failures)
+    if (failedTests.length) ids = failedTests
+    if (args.single) return { checklist, failures, failedTests }
 
     log(`${where}: ${step} → naprawa ${round}`)
-    repair = await runAgent(`${step} naprawa`, repairPrompt(check), { ...repairAgent, schema: REPAIR_REPORT })
+    repair = await runAgent(`${step} naprawa`, repairPrompt(check, ids), { ...repairAgent, schema: REPAIR_REPORT })
     repairs.push({ where, step, round, ...repair })
-    // Nothing changed, so the next full run would fail the same way.
     if (!repair.fixed.length && !repair.falseAlarms.length) throw new Stop([...failures, ...repair.unresolved])
   }
 } catch (err) {

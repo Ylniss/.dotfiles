@@ -41,6 +41,9 @@ poprawki i naprawiającym błędy. Przy prośbie tylko o raport zakończ na anal
 
 ## 2. Uruchom workflow
 
+Testy prowadź wg sekcji „exec-plan i finish” w
+[tests.md](../_shared/tests.md).
+
 W Codexie wykonaj [etapy z subagentami](codex.md), potem przejdź do kroku 3.
 Poniższe wywołanie Workflow dotyczy tylko Claude Code.
 

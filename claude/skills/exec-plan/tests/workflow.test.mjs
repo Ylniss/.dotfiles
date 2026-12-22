@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { roles } from '../scripts/agent.mjs'
+import { enterFinal, registerGroups, begin, recordResult, repair, summary, interrupt } from '../scripts/progress.mjs'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const config = {
@@ -97,7 +98,7 @@ test('dokumenty i pusty przegląd uruchamiają po jednym recenzencie, regresja d
 
 const empty = { findings: [], decisions: [], skipped: [], blocked: [], warnings: [] }
 const finding = { skill: 'polish', text: 'skróć', files: ['app.js'] }
-const green = { blocked: [], warnings: [], gaps: [] }
+const green = { blocked: [], warnings: [], gaps: [], failedTests: [], retried: [], buildFailedBeforeTests: false }
 
 test('mały finish bez wyników pomija podział, scalanie, zmiany i testy etapu', async () => {
   const calls = []
@@ -147,7 +148,7 @@ test('wspólny podział polish i clarify, scalanie tylko kilku raportów i ponow
       const keys = opts.schema.properties
       if (keys.tasks) return { tasks: [{ focus: 'A', files: ['app.js'] }, { focus: 'B', files: ['foo.js'] }] }
       if (keys.gaps) return green
-      if (keys.applied) return { ...empty, applied: [{ ...finding, file: 'app.js', line: 1 }], testCommand: 'npm test' }
+      if (keys.applied) return { ...empty, applied: [{ ...finding, file: 'app.js', line: 1 }] }
       if (opts.label.includes('shape') || (count === 1 && opts.label.endsWith(' · B'))) return empty
       return { ...empty, findings: [finding] }
     })
@@ -168,4 +169,126 @@ test('pełne testy są osobnym krokiem po przeglądzie', async () => {
   })
   assert.equal(result.stop, null)
   assert.equal(result.checklist.length, 1)
+})
+
+test('grupy Workflow mają tokeny, osobne poprawki i kontrolę bez testów', async () => {
+  const state = { running: true, waves: [], tracking: { sequence: 0 } }
+  enterFinal(state, 'finish')
+  const { tracking } = state
+  for (const [step, response, outcome] of [
+    ['shape', { ...empty, findings: [finding] }, 'done'],
+    ['apply', { applied: [finding] }, 'done'],
+    ['verify', green, 'done'],
+    ['polish+clarify', empty, 'empty'],
+  ]) {
+    registerGroups(state, step, 'menu')
+    begin(state, '1')
+    const token = tracking.groups[0].token
+    const args = { ...config, step: 'finish', tracking, token, input: { findings: [finding], applied: [finding] } }
+    const reply = await simulate(args, async prompt => {
+      assert.match(prompt, /Nie uruchamiaj build ani testów/)
+      return response
+    })
+    assert.equal(reply.outcome, outcome)
+    assert.equal(reply.token, token)
+    assert.match(logged.at(-1), /menu/)
+    recordResult(state, token, outcome)
+    await assert.rejects(simulate(args, assert.fail), /Nieaktywna grupa/)
+  }
+  assert.equal(tracking.step, 'ready')
+})
+
+test('exec-plan: po awarii i naprawie ponawia wyłącznie zapisane ID', async () => {
+  const state = { running: true, waves: [], tracking: { sequence: 0 } }
+  enterFinal(state, 'tests')
+  registerGroups(state, 'tests', 'suite')
+  const { tracking } = state
+  async function runGroup(answer, pattern) {
+    begin(state, '1')
+    const token = tracking.groups[0].token
+    const reply = await simulate({ ...config, tracking, token, step: 'tests' }, async prompt => {
+      assert.match(prompt, pattern)
+      return answer
+    })
+    assert.ok(!reply.error, reply.error)
+    const ids = reply.result.failedTests ?? reply.result.checklist?.[0].retried ?? []
+    if (ids.length && reply.outcome === 'done') assert.throws(() => recordResult(state, token, 'done', 'other'), /zakres/)
+    recordResult(state, token, reply.outcome, ...ids)
+  }
+  await runGroup({ ...green, gaps: ['x'], failedTests: ['test.x'] }, /pełny zestaw/)
+  assert.match(summary(state), /test.x.*błąd/)
+  repair(state)
+  registerGroups(state, 'repair', 'naprawa')
+  await runGroup('ok', /Nie uruchamiaj testów/)
+  begin(state, '1')
+  interrupt(state)
+  await runGroup({ ...green, retried: ['test.x'] }, /wyłącznie testy o ID \["test.x"\]/)
+  assert.equal(tracking.step, 'ready')
+})
+
+test('samodzielny finish: jedna pełna próba po obu etapach, ponowienie maleje', async () => {
+  const prompts = []
+  const rounds = [
+    { failedTests: ['A', 'B'], retried: [] },
+    { failedTests: ['B'], retried: ['A', 'B'] },
+    { failedTests: [], retried: ['B'] },
+  ]
+  const run = await simulate({ ...config, small: true, where: 'finish', scope: { desc: 'diff' }, reviewAgent: {} },
+    async (prompt, opts) => {
+      const schema = opts.schema.properties
+      if (schema.failedTests) {
+        const round = rounds[prompts.length]
+        prompts.push(prompt)
+        return { ...green, ...round, gaps: round.failedTests }
+      }
+      assert.match(prompt, /Nie uruchamiaj build ani testów/)
+      if (schema.fixed) return { fixed: ['OK'], falseAlarms: [], unresolved: [] }
+      if (schema.findings) return { ...empty, findings: [finding] }
+      if (schema.applied) return { ...empty, applied: [finding] }
+      return green
+    }, 'finish-run')
+  assert.equal(run.stop, null)
+  assert.equal(run.applied.length, 2)
+  assert.equal(prompts.filter(p => p.includes('pełny zestaw')).length, 1)
+  assert.match(prompts[1], /\["A","B"\]/)
+  assert.match(prompts[2], /\["B"\]/)
+})
+
+test('brak filtra lub nadmiarowe ID zatrzymują ponowienie', async () => {
+  for (const answer of [{ ...green, blocked: ['brak filtra'] }, { ...green, retried: ['A', 'B'] }]) {
+    const run = await simulate({ scope: {}, where: 'test', failedTests: ['B'] }, async () => answer, 'tests-run')
+    assert.ok(run.stop)
+  }
+})
+
+test('Workflow pokazuje drzewo z ostatniego RUN w /workflows', async () => {
+  const progressTree = '[exec-plan]\n`-- [>>] F1  agent01'
+  const index = logged.length
+  await simulate({ ...config, step: 'phase', tasks, progressTree }, async () => 'OK')
+  assert.equal(logged[index], progressTree)
+})
+
+test('build przerwany przed ponowieniem nie kasuje ID ani nie wznawia pełnego zestawu', async () => {
+  const prompts = []
+  const result = await simulate({ scope: { desc: 'zakres' }, where: 'test', failedTests: ['case.A'] },
+    async (prompt, opts) => {
+      prompts.push(prompt)
+      if (opts.schema.properties.fixed) return { fixed: ['build'], falseAlarms: [], unresolved: [] }
+      if (prompts.length === 1) return { ...green, gaps: ['kompilacja'], buildFailedBeforeTests: true }
+      return { ...green, retried: ['case.A'] }
+    }, 'tests-run')
+  assert.equal(result.stop, null)
+  assert.equal(prompts.length, 3)
+  for (const prompt of prompts) assert.match(prompt, /case\.A/)
+  assert.match(prompts[1], /Nie uruchamiaj build ani testów/)
+  assert.match(prompts[2], /wyłącznie testy o ID/)
+})
+
+test('naprawa exec-plan dostaje zapisane ID również bez nazw w gaps', async () => {
+  const tracking = { stage: 'tests', step: 'repair', groups: [{ name: 'kod', token: '3', status: 'running' }], failedTests: ['case.A'] }
+  const reply = await simulate({ ...config, tracking, token: '3', step: 'tests' }, async prompt => {
+    assert.match(prompt, /case\.A/)
+    return 'ok'
+  })
+  assert.equal(reply.outcome, 'done', reply.error)
 })

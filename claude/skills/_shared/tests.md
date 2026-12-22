@@ -1,7 +1,7 @@
 # Build, lint i testy dotknięte zmianą
 
-Czytają go skill phase oraz weryfikatory i agenci naprawczy workflowów
-exec-plan-run, finish-run i tests-run. Domyślnie sprawdzaj to, czego dotyczy
+Czytają go skille phase, exec-plan i finish oraz agenci workflowów
+exec-plan-run i tests-run. Domyślnie sprawdzaj to, czego dotyczy
 zmiana, a pełny zestaw na końcu. Jeżeli plan lub repo wymaga więcej,
 np. pełnego zestawu w każdej fazie i po scaleniu fali, wykonaj go też wtedy.
 
@@ -9,6 +9,22 @@ Przy długiej komendzie czekaj na powiadomienie lub po 30–60 s na ten sam
 proces aż do uzyskania kodu wyjścia. Po przerwie odbierz wynik działającej
 komendy. Raportuj komendę, kod wyjścia i tylko liczby potwierdzone dla
 konkretnego zestawu. Ucięty wynik odczytaj we fragmentach.
+
+## exec-plan i finish
+
+W exec-plan testy fazy uruchamia tylko niezależny weryfikator raz na jej
+końcu. Nie powtarzaj ich przy uzupełnianiu raportu. Po scaleniu sprawdź
+tylko wymaganą integrację. W finish oraz w finale exec-plan wykonaj testy
+raz po wszystkich poprawkach i review. Analizatorzy, wykonawcy i agenci
+naprawczy nie uruchamiają testów, także przez inne komendy.
+
+Zapisz dokładne ID nieudanych przypadków, komendę, drzewo, wynik i liczby.
+Po naprawie weryfikator uruchamia tylko te ID. Użyj dokładnego filtra
+i porównaj rzeczywiście wykonane przypadki z listą. Każde kolejne ponowienie
+obejmuje tylko nadal nieudane ID. Brak filtra, brak ID, niepełny przebieg
+lub rozbieżność oznacza blokadę. Jeśli build zatrzymał pracę przed startem
+testów, napraw go i wykonaj zaległy pierwszy przebieg. W raporcie rozdziel
+pierwszy wynik od ponowień.
 
 ## Zawsze: build i lint
 
