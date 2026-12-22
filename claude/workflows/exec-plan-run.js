@@ -4,6 +4,8 @@ export const meta = {
 }
 
 const { roles, tasks, step, mergeBase, finish, plan } = args
+// Each run is a separate /workflows entry, so earlier steps would be invisible without this.
+log('Przebieg: ' + args.progress.join(' | '))
 const str = { type: 'string' }
 const verification = {
   type: 'object',

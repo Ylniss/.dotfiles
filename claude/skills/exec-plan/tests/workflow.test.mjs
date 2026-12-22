@@ -7,9 +7,11 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const config = {
   roles: roles('claude', 'fable', 'high', 'opus', 'medium'),
   plan: '/repo/plans/a.md', context: 'Pomiń plik A', mergeBase: 'abc',
+  progress: ['F1 · A · done · 1234567', 'F2 · B · phase'],
   finish: JSON.parse(read('../../finish/finish.json')),
 }
 const tasks = [1, 2].map(n => ({ n, name: 'Faza ' + n, cwd: '/repo/' + n, context: 'zakres ' + n }))
+const logged = []
 
 // The Workflow runtime evaluates the body with top-level await and return.
 function simulate(args, agent, name = 'exec-plan-run') {
@@ -17,7 +19,7 @@ function simulate(args, agent, name = 'exec-plan-run') {
   const AsyncFunction = (async () => {}).constructor
   const body = new AsyncFunction('args', 'agent', 'parallel', 'workflow', 'log', script)
   return body(args, agent, jobs => Promise.all(jobs.map(run => run())),
-    (child, input) => simulate(input, agent, child), () => {})
+    (child, input) => simulate(input, agent, child), line => logged.push(line))
 }
 
 test('niezależne fazy ruszają równolegle, blokada nie gubi drugiego wyniku', async () => {
@@ -33,6 +35,7 @@ test('niezależne fazy ruszają równolegle, blokada nie gubi drugiego wyniku', 
   })
   assert.match(result[0].blocked, /wybór użytkownika/)
   assert.deepEqual(result[1], { n: 2, result: 'notatka' })
+  assert.equal(logged[0], 'Przebieg: ' + config.progress.join(' | '))
 })
 
 test('niepełny raport pass dostaje jedno uzupełnienie brakujących ID', async () => {
