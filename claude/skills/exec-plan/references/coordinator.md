@@ -204,7 +204,8 @@ procedury hosta dla tej samej komendy.
    Gdy `tree === phaseReport.tree` i środowisko jest równoważne, weryfikator
    może wskazać konkretne dowody z `phaseReport` zamiast powtarzać te same
    kontrole. Zawsze wykonaj kontrole wymagane przez plan lub repo na
-   scalonym drzewie, w tym regenerację i sprawdzenie jej wyniku. Przy braku
+   scalonym drzewie, w tym regenerację i sprawdzenie jej wyniku. Pełny
+   zestaw testów tylko wtedy, gdy plan wprost wymaga go na scaleniu. Przy braku
    raportu sprawdź całość. Nadal wymagaj osobnego raportu integracji.
    Następnie wykonaj `RUN accept P N` z raportem na stdin jak w kroku 4.
    Skrypt sam dokończy merge. Przy czystym merge'u bez `integrate:N`

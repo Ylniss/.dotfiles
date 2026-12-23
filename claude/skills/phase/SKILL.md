@@ -144,8 +144,9 @@ trybie auto, poza:
   ⚠ i idź dalej. Gdy bez tego nie da się skończyć fazy, zgłoś blokadę.
 - **Krok 4:** dodaj testy wymagane przez fazę i wykonaj wymagane formatowanie.
   W całej fazie i przy naprawach nie uruchamiaj testów, także pośrednio
-  przez build lub skrypty projektu. Build, lint i testy wykonuje raz na końcu
-  niezależny weryfikator. Dla każdego warunku "Done when" i każdego
+  przez build lub skrypty projektu. Sam build i lint możesz uruchomić, żeby nie
+  oddać kodu, który się nie kompiluje. Build, lint i testy fazy wykonuje raz na
+  końcu niezależny weryfikator. Dla każdego warunku "Done when" i każdego
   przypadku z listy wywołującego wskaż test lub obserwację, która go sprawdzi.
 - **Krok 6:** zamiast aktualizować plan zapisz notatkę pod podaną ścieżką
   (jedyny zapis poza katalogiem roboczym), a bez ścieżki zwróć jej treść.

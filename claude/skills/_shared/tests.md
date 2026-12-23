@@ -2,8 +2,8 @@
 
 Czytają go skille phase, exec-plan i finish oraz agenci workflowów
 exec-plan-run i tests-run. Domyślnie sprawdzaj to, czego dotyczy
-zmiana, a pełny zestaw na końcu. Jeżeli plan lub repo wymaga więcej,
-np. pełnego zestawu w każdej fazie i po scaleniu fali, wykonaj go też wtedy.
+zmiana, a pełny zestaw na końcu. W fazie lub po scaleniu fali uruchom go
+tylko wtedy, gdy plan wprost tego wymaga.
 
 Przy długiej komendzie czekaj na powiadomienie lub po 30–60 s na ten sam
 proces aż do uzyskania kodu wyjścia. Po przerwie odbierz wynik działającej
@@ -16,7 +16,8 @@ W exec-plan testy fazy uruchamia tylko niezależny weryfikator raz na jej
 końcu. Nie powtarzaj ich przy uzupełnianiu raportu. Po scaleniu sprawdź
 tylko wymaganą integrację. W finish oraz w finale exec-plan wykonaj testy
 raz po wszystkich poprawkach i review. Analizatorzy, wykonawcy i agenci
-naprawczy nie uruchamiają testów, także przez inne komendy.
+naprawczy nie uruchamiają testów, także przez inne komendy. Wykonawca fazy
+może sam sprawdzić build i lint, jeśli komenda nie uruchamia testów.
 
 Zapisz dokładne ID nieudanych przypadków, komendę, drzewo, wynik i liczby.
 Po naprawie weryfikator uruchamia tylko te ID. Użyj dokładnego filtra
@@ -54,8 +55,8 @@ Nie pytaj o wybór. Podaj komendę i jednym zdaniem, dlaczego te testy.
 
 ## Reguły projektu
 
-Reguła projektu (CLAUDE.md, AGENTS.md), która każe uruchomić pełny zestaw testów
-przed commitem lub przed oddaniem pracy, jest spełniona przez końcowy pełny
+Reguła projektu (CLAUDE.md, AGENTS.md), która każe uruchomić pełny zestaw testów,
+np. przed commitem lub przed oddaniem pracy, jest spełniona przez końcowy pełny
 przebieg. Nie uruchamiaj z jej powodu pełnego zestawu.
 
 ## Zablokowany plik wyjściowy
