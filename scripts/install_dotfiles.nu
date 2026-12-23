@@ -98,6 +98,7 @@ ensure-gitconfig-local $home_dir
 if (is-windows) {
   set-crawl-rc-env $repo_dir
   allow-cfa-apps-if-needed
+  set-cpu-priorities-if-needed
 }
 
 # -------------- FUNCTIONS --------------
@@ -270,4 +271,30 @@ def allow-cfa-apps-if-needed [] {
 
   warn 'Controlled Folder Access is enabled. Run in an elevated PowerShell to allow these:'
   for a in $resolved { print $"  Add-MpPreference -ControlledFolderAccessAllowedApplications '($a.path)'" }
+}
+
+# Keeps the terminal responsive during builds. Windows matches the file name, so it applies no matter who starts
+# the program, and everything cargo starts inherits its lowered priority.
+def set-cpu-priorities-if-needed [] {
+  let options_key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+  let missing = [
+    { exe: 'cargo.exe', class: 5, label: 'below normal' }
+    { exe: 'delta.exe', class: 6, label: 'above normal' }
+  ] | insert key { |p| $'($options_key)\($p.exe)\PerfOptions' } | where { |p|
+    let current = try { registry query --hklm $p.key CpuPriorityClass | get value } catch { null }
+    $current != $p.class
+  }
+
+  if ($missing | is-empty) { return }
+
+  if (is-elevated) {
+    for p in $missing {
+      ^reg add $'HKLM\($p.key)' /v CpuPriorityClass /t REG_DWORD /d $p.class /f
+      print $'Set ($p.exe) CPU priority to ($p.label)'
+    }
+    return
+  }
+
+  warn 'CPU priorities for cargo and delta are not set. Run in an elevated PowerShell:'
+  for p in $missing { print $'  reg add "HKLM\($p.key)" /v CpuPriorityClass /t REG_DWORD /d ($p.class) /f' }
 }

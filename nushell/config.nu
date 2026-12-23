@@ -150,3 +150,5 @@ source tinty.nu
 source niri.nu
 
 use ~/.cache/starship/init.nu
+# Overrides the prompts set by init.nu.
+source prompt.nu

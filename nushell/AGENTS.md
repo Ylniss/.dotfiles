@@ -1,11 +1,11 @@
 # Nushell Config
 
-Personal nushell (v0.114+) dotfiles. No build/test/lint — validate by loading in a live nushell session.
+Personal nushell (v0.115+) dotfiles. No build/test/lint — validate by loading in a live nushell session.
 
 ## Architecture
 
 - **`env.nu`** — Env vars, PATH, SSH agent init, Starship prompt cache. Runs first on startup.
-- **`config.nu`** — Theme, then `$env.config`. Sources all `scripts/` at the end. Starship loaded via `use ~/.cache/starship/init.nu`.
+- **`config.nu`** — Theme, then `$env.config`. Sources all `scripts/` at the end. Starship loaded via `use ~/.cache/starship/init.nu`, then `scripts/prompt.nu` overrides its prompts to render in a background job.
 - **`scripts/`** — Domain-specific scripts, sourced via `source <name>.nu` in config.nu. Resolved through the default `$NU_LIB_DIRS` (includes `scripts/` in the config dir).
 
 ## Conventions
