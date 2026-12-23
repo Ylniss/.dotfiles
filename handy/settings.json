@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "autostart_enabled": false,
+    "bindings": {
+      "transcribe": {
+        "current_binding": "ctrl+space",
+        "default_binding": "ctrl+alt+space",
+        "description": "Converts your speech into text.",
+        "id": "transcribe",
+        "name": "Transcribe"
+      }
+    },
+    "experimental_enabled": true,
+    "keyboard_implementation": "handy_keys",
+    "overlay_position": "bottom",
+    "overlay_style": "minimal",
+    "paste_method": "shift_insert",
+    "selected_language": "pl",
+    "shortcut_activation": "push_to_talk",
+    "start_hidden": true
+  }
+}

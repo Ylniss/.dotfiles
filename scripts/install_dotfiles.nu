@@ -95,6 +95,8 @@ init-librewolf $repo_dir
 
 ensure-gitconfig-local $home_dir
 
+if (is-linux) { merge-handy-settings $repo_dir $home_dir }
+
 if (is-windows) {
   set-crawl-rc-env $repo_dir
   allow-cfa-apps-if-needed
@@ -154,6 +156,27 @@ def prepare-claude-settings [repo_dir, home_dir] {
   }
   $local_settings | to json --indent 2 | save -f $settings
   print 'Claude local settings are ready'
+}
+
+# Handy rewrites its settings file and keeps API keys in it, so merge into it instead of linking.
+def merge-handy-settings [repo_dir, home_dir] {
+  let settings = $'($home_dir)/.local/share/com.pais.handy/settings_store.json'
+  let current = if ($settings | path exists) { open $settings } else { {} }
+  let merged = ($current | merge deep (open $'($repo_dir)/handy/settings.json'))
+  if $merged == $current {
+    print $'Handy settings (ansi blue)already up to date.(ansi reset)'
+    return
+  }
+
+  # A running Handy would overwrite the file with its in-memory settings.
+  if (ps | where name == 'handy' | is-not-empty) {
+    warn 'Handy is running. Skipping its settings — quit it from the tray, then rerun this script.'
+    return
+  }
+
+  mkdir ($settings | path dirname)
+  $merged | to json --indent 2 | save -f $settings
+  print $'(ansi green)Merged shared settings into Handy(ansi reset)'
 }
 
 def install-yazi-packages [] {
