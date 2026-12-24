@@ -47,8 +47,8 @@ let theme = {
     shape_vardecl: "red"
 }
 
-let carapace_completer = {|spans|
-    carapace $spans.0 nushell ...$spans | from json
+let carapace_completer = {|place|
+    carapace $place.command.0 nushell ...$place.command | from json
 }
 
 $env.config = {
@@ -82,7 +82,8 @@ $env.config = {
             print -n $"\u{1b}]0;($title)\u{07}"
         }]
     }
-    keybindings: [
+    # Append: the default list holds Tab completion.
+    keybindings: ($env.config.keybindings ++ [
         {
             name: history_menu
             modifier: control
@@ -128,7 +129,7 @@ $env.config = {
             mode: emacs
             event: {edit: pastecutbufferbefore}
         }
-    ]
+    ])
 }
 
 source android.nu

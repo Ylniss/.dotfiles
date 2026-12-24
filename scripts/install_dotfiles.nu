@@ -200,7 +200,8 @@ def install-bat-syntaxes [] {
   }
   # `which` can find a stub that fails to run (e.g. App Execution Alias).
   let probe = try {
-    { ok: true, langs: (^bat --list-languages | lines) }
+    ^bat --version | ignore
+    { ok: true }
   } catch { |e|
     { ok: false, err: ($e.msg | str trim) }
   }
@@ -208,7 +209,9 @@ def install-bat-syntaxes [] {
     warn $'bat is on PATH but cannot run: ($probe.err). Skipping Nushell syntax install.'
     return
   }
-  if ($probe.langs | any { |l| $l =~ '^Nushell:' }) { return }
+  # Fails on a cache built by another bat version; the rebuild below fixes that.
+  let langs = ^bat --list-languages | complete | get stdout | lines
+  if ($langs | any { |l| $l =~ '^Nushell:' }) { return }
   let syntaxes_dir = $'(^bat --config-dir | str trim)/syntaxes'
   mkdir $syntaxes_dir
   let target = $'($syntaxes_dir)/nushell.sublime-syntax'

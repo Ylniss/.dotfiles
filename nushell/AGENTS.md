@@ -1,6 +1,6 @@
 # Nushell Config
 
-Personal nushell (v0.115+) dotfiles. No build/test/lint — validate by loading in a live nushell session.
+Personal nushell (v0.116+) dotfiles. No build/test/lint — validate by loading in a live nushell session.
 
 ## Architecture
 
