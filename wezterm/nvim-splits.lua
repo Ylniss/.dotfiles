@@ -8,7 +8,7 @@ local act = wezterm.action
 
 local M = {}
 
-local function is_nvim(pane)
+function M.is_nvim(pane)
 	return pane:get_user_vars().IS_NVIM == "true"
 end
 
@@ -25,7 +25,7 @@ function M.split_nav(resize_or_move, key)
 		key = key,
 		mods = mods,
 		action = wezterm.action_callback(function(window, pane)
-			if is_nvim(pane) then
+			if M.is_nvim(pane) then
 				window:perform_action(act.SendKey({ key = key, mods = mods }), pane)
 				return
 			end

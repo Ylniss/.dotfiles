@@ -5,7 +5,7 @@
 
 local wezterm = require("wezterm")
 local act = wezterm.action
-local split_nav = require("nvim-splits").split_nav
+local nvim_splits = require("nvim-splits")
 
 local M = {}
 
@@ -83,9 +83,23 @@ M.bindings = {
 	},
 }
 
+-- ConPTY turns Ctrl+Enter into a newline, so send Claude Code's other "send now" shortcut, Ctrl+X Ctrl+S.
+-- Other programs get Ctrl+Enter in win32-input-mode form, because SendKey would send a plain Enter.
+if wezterm.target_triple:find("windows") then
+	table.insert(M.bindings, {
+		key = "Enter",
+		mods = "CTRL",
+		action = wezterm.action_callback(function(window, pane)
+			-- Claude Code can open nvim in its own pane as the external editor.
+			local in_claude = pane:get_user_vars().IS_CLAUDE == "true" and not nvim_splits.is_nvim(pane)
+			window:perform_action(act.SendString(in_claude and "\x18\x13" or "\x1b[13;28;10;1;8;1_"), pane)
+		end),
+	})
+end
+
 for _, key in ipairs({ "h", "j", "k", "l" }) do
-	table.insert(M.bindings, split_nav("move", key))
-	table.insert(M.bindings, split_nav("resize", key))
+	table.insert(M.bindings, nvim_splits.split_nav("move", key))
+	table.insert(M.bindings, nvim_splits.split_nav("resize", key))
 end
 
 -- Ctrl + number to focus on <number> tab (0 = last)

@@ -11,10 +11,6 @@ const PROFILED_COMMANDS = [
   sandbox
 ]
 
-def set-wezterm-user-var [name: string, value: string] {
-  print -en $"\u{1b}]1337;SetUserVar=($name)=($value | encode base64)\u{07}"
-}
-
 def --wrapped codex [...args] {
   let command = ($args | get -o 0 | default '')
   let debug_command = ($args | get -o 1 | default '')
@@ -26,7 +22,7 @@ def --wrapped codex [...args] {
   )
 
   let windows_tty = ((is-windows) and (is-terminal --stderr))
-  let mark_pane = ((is-terminal --stderr) and $env.TERM_PROGRAM? == 'WezTerm')
+  let mark_pane = (is-wezterm-tty)
   if $mark_pane {
     $env.EXEC_PLAN_SESSION = (random uuid)
     set-wezterm-user-var EXEC_PLAN_SESSION $env.EXEC_PLAN_SESSION

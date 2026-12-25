@@ -85,7 +85,7 @@ $env.config = {
     # Append: the default list holds Tab completion.
     keybindings: ($env.config.keybindings ++ [
         {
-            name: history_menu
+            name: open_history_menu
             modifier: control
             keycode: char_q
             mode: [emacs vi_insert vi_normal]
@@ -133,6 +133,8 @@ $env.config = {
 }
 
 source android.nu
+# Must come before claude.nu and codex.nu, which call its commands.
+source wezterm.nu
 source claude.nu
 source codex.nu
 source docker.nu
@@ -142,7 +144,6 @@ source notes.nu
 source general.nu
 source nvim.nu
 source yazi.nu
-source wezterm.nu
 source git.nu
 source ssh.nu
 source weather.nu
